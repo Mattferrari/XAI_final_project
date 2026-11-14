@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+data/
+logs/
+mlruns/
+*.parquet
+*.npz
+*.joblib
+results/cache/
