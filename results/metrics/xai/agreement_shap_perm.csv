@@ -1,0 +1,4 @@
+modelo,spearman,top5_overlap,top5_shap,top5_perm
+A,0.5330782573416413,0.6,"MAP_now, MAP_min, DBP_mean, MAP_frac_below70, MAP_std","MAP_now, MAP_std, SBP_slope2, MAP_min, SBP_slope10"
+B,0.20706713780918726,0.4,"MAP_min, DBP_slope10, MAP_std, HR_slope10, SBP_std","MAP_min, MAP_range, SBP_std, PP_mean, SBP_mean"
+BT,-0.19573946790203625,0.6,"SBP_std, TDA_MAP_h1_total, TDA_HR_h0_entropy, MAP_range, SI_now","TDA_MAP_h1_total, TDA_MAP_h1_entropy, TDA_HR_h0_entropy, SBP_std, TDA_HR_h1_entropy"

@@ -60,5 +60,8 @@
   "n_cases": 3
  },
  "n_cases": 20,
+ "hours_train": 40.91277777777778,
+ "hours_val": 15.88388888888889,
+ "hours_test": 9.182222222222222,
  "n_events_samples_all": 183
 }

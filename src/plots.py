@@ -73,3 +73,78 @@ def labeling_check_figure(cfg: dict, n_cases: int = 3):
     axes[-1].set_xlabel("Tiempo desde el inicio del registro (min)")
     axes[0].legend(ncol=5, loc="upper right", fontsize=8)
     savefig(fig, "00_comprobacion_etiquetado", cfg)
+
+
+SCORE_STYLE = {  # score column -> (label, color, linestyle)
+    "map": ("Umbral MAP (−MAP_now)", GRAY, "-"),
+    "A_lr": ("Reg. logística entrenada en A", AQUA, "--"),
+    "A_lgbm": ("LightGBM entrenado en A", BLUE, "--"),
+    "B_lr": ("Reg. logística entrenada en B", AQUA, "-"),
+    "B_lgbm": ("LightGBM entrenado en B", BLUE, "-"),
+    "BT_lgbm": ("LightGBM + TDA entrenado en B", ORANGE, "-"),
+}
+
+
+def performance_figures(cfg, preds: dict, res: pd.DataFrame):
+    from sklearn.metrics import precision_recall_curve, roc_curve
+    from src.evaluate import reliability
+
+    # 1) ROC + PR on test A and test B
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8.5))
+    for row, scen in enumerate(["A", "B"]):
+        d = preds[(scen, "test")]
+        cols = ["map", "A_lr", "A_lgbm"] + (["B_lr", "B_lgbm", "BT_lgbm"] if scen == "B" else [])
+        prev = d.label.mean()
+        for c in cols:
+            lab, col, ls = SCORE_STYLE[c]
+            fpr, tpr, _ = roc_curve(d.label, d[c])
+            pr, rc, _ = precision_recall_curve(d.label, d[c])
+            axes[row, 0].plot(fpr, tpr, color=col, ls=ls, label=lab)
+            axes[row, 1].plot(rc, pr, color=col, ls=ls, label=lab)
+        axes[row, 0].plot([0, 1], [0, 1], color="#cccccc", lw=1)
+        axes[row, 1].axhline(prev, color="#cccccc", lw=1)
+        axes[row, 1].text(0.99, prev + 0.01, f"prevalencia = {prev:.2f}", ha="right", va="bottom", fontsize=8, color=INK2)
+        axes[row, 0].set(title=f"ROC — test escenario {scen}", xlabel="1 − especificidad", ylabel="Sensibilidad")
+        axes[row, 1].set(title=f"Precisión-exhaustividad — test escenario {scen}", xlabel="Sensibilidad (recall)",
+                         ylabel="Precisión (VPP)", ylim=(0, 1.02))
+        axes[row, 0].legend(fontsize=7.5, loc="lower right")
+    savefig(fig, "01_curvas_roc_pr", cfg)
+
+    # 2) forest plot of AUROC / AUPRC with patient-bootstrap CIs
+    r = res.copy()
+    r["etiqueta"] = r.apply(lambda x: f"{x.entrena}→{x.evalua} · {x.modelo}"
+                            + (" (umbral val B)" if x.entrena == "A" and x.evalua == "B" and x.umbral_de_val == "B" else ""), axis=1)
+    r = r[~((r.entrena == "A") & (r.evalua == "B") & (r.umbral_de_val == "B"))]  # same AUROC/AUPRC
+    fig, axes = plt.subplots(1, 2, figsize=(11, 0.45 * len(r) + 1.5), sharey=True)
+    ypos = np.arange(len(r))[::-1]
+    for ax, met, ttl in [(axes[0], "auroc", "AUROC"), (axes[1], "auprc", "AUPRC")]:
+        for yv, (_, x) in zip(ypos, r.iterrows()):
+            c = MODEL_COLORS.get(x.modelo, INK2)
+            ax.plot([x[f"{met}_lo"], x[f"{met}_hi"]], [yv, yv], color=c, lw=2, solid_capstyle="round")
+            ax.scatter([x[met]], [yv], color=c, s=40, zorder=3, edgecolors="white", linewidths=1.5)
+            ax.text(x[f"{met}_hi"] + 0.01, yv, f"{x[met]:.3f}", va="center", fontsize=8, color=INK2)
+        ax.set_title(ttl + (" (prevalencia de test = 0,20)" if met == "auprc" else "") + " · IC 95 % bootstrap por paciente")
+        ax.axvline(0.5 if met == "auroc" else 0.2, color="#cccccc", lw=1)
+        ax.set_xlim(0.15 if met == "auprc" else 0.45, 1.05)
+    axes[0].set_yticks(ypos, r.etiqueta)
+    for yv, (_, x) in zip(ypos, r.iterrows()):
+        if x.evalua == "B" and x.entrena == "—":
+            for ax in axes:
+                ax.axhline(yv + 0.5, color=INK2, lw=0.8)
+    savefig(fig, "02_matriz_experimentos_ic", cfg)
+
+    # 3) calibration
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.3))
+    for ax, scen, cols in [(axes[0], "A", ["A_lr", "A_lgbm"]), (axes[1], "B", ["A_lgbm", "B_lr", "B_lgbm", "BT_lgbm"])]:
+        d = preds[(scen, "test")]
+        for c in cols:
+            lab, col, ls = SCORE_STYLE[c]
+            rel = reliability(d.label.to_numpy(), d[c].to_numpy())
+            from sklearn.metrics import brier_score_loss
+            ax.plot(rel.pred, rel.obs, marker="o", ms=4, color=col, ls=ls,
+                    label=f"{lab} (Brier {brier_score_loss(d.label, d[c]):.3f})")
+        ax.plot([0, 1], [0, 1], color="#cccccc", lw=1)
+        ax.set(title=f"Calibración — test escenario {scen}", xlabel="Probabilidad predicha (media del bin)",
+               ylabel="Frecuencia observada", xlim=(0, 1), ylim=(0, 1))
+        ax.legend(fontsize=7.5, loc="upper left")
+    savefig(fig, "03_calibracion", cfg)

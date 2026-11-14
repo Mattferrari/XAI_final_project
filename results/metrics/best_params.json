@@ -1,0 +1,53 @@
+{
+ "A": {
+  "lgbm_best": {
+   "params": {
+    "num_leaves": 15,
+    "min_child_samples": 200,
+    "learning_rate": 0.03,
+    "subsample": 1.0,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.7,
+    "reg_lambda": 20.0,
+    "max_depth": -1
+   },
+   "n_estimators": 214,
+   "val_auroc": 0.9692925347222222
+  },
+  "lr_C": 0.001
+ },
+ "B": {
+  "lgbm_best": {
+   "params": {
+    "num_leaves": 63,
+    "min_child_samples": 100,
+    "learning_rate": 0.03,
+    "subsample": 0.85,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.9,
+    "reg_lambda": 1.0,
+    "max_depth": -1
+   },
+   "n_estimators": 36,
+   "val_auroc": 0.6231919789612097
+  },
+  "lr_C": 0.1
+ },
+ "BT": {
+  "lgbm_best": {
+   "params": {
+    "num_leaves": 63,
+    "min_child_samples": 20,
+    "learning_rate": 0.03,
+    "subsample": 1.0,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.5,
+    "reg_lambda": 0.0,
+    "max_depth": -1
+   },
+   "n_estimators": 1,
+   "val_auroc": 0.5553911900065746
+  },
+  "lr_C": null
+ }
+}

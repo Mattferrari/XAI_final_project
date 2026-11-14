@@ -116,6 +116,10 @@ def build_all(cfg: dict, n_jobs: int = -2, max_cases: int | None = None) -> dict
     A, B, stats = build_scenarios(samples, splits, cfg)
     B = add_tda(B, cfg, n_jobs)
     stats["n_cases"] = len(caseids)
+    # monitored hours (valid MAP) per split: denominator for false alarms per hour
+    hours = {c: float(load_clean(c, cfg).MAP.notna().sum() * cfg["data"]["interval_s"] / 3600) for c in caseids}
+    for split, ids in splits.items():
+        stats[f"hours_{split}"] = sum(hours[c] for c in ids)
     stats["n_events_samples_all"] = int(samples.label.sum())
     proc = cfg["paths"]["processed"]
     A.to_parquet(proc / "samples_A.parquet", index=False)
