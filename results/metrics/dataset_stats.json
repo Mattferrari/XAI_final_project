@@ -1,0 +1,64 @@
+{
+ "A_train_natural": {
+  "n": 2048,
+  "prevalence": 0.05712890625
+ },
+ "B_train_natural": {
+  "n": 810,
+  "prevalence": 0.0962962962962963
+ },
+ "A_val_natural": {
+  "n": 249,
+  "prevalence": 0.2289156626506024
+ },
+ "B_val_natural": {
+  "n": 713,
+  "prevalence": 0.0546984572230014
+ },
+ "A_test_natural": {
+  "n": 626,
+  "prevalence": 0.01437699680511182
+ },
+ "B_test_natural": {
+  "n": 93,
+  "prevalence": 0.0967741935483871
+ },
+ "A_train_final": {
+  "n": 2048,
+  "n_pos": 117,
+  "prevalence": 0.05712890625,
+  "n_cases": 14
+ },
+ "A_val_final": {
+  "n": 240,
+  "n_pos": 48,
+  "prevalence": 0.2,
+  "n_cases": 3
+ },
+ "A_test_final": {
+  "n": 45,
+  "n_pos": 9,
+  "prevalence": 0.2,
+  "n_cases": 3
+ },
+ "B_train_final": {
+  "n": 360,
+  "n_pos": 72,
+  "prevalence": 0.2,
+  "n_cases": 13
+ },
+ "B_val_final": {
+  "n": 195,
+  "n_pos": 39,
+  "prevalence": 0.2,
+  "n_cases": 3
+ },
+ "B_test_final": {
+  "n": 35,
+  "n_pos": 7,
+  "prevalence": 0.2,
+  "n_cases": 3
+ },
+ "n_cases": 20,
+ "n_events_samples_all": 183
+}
