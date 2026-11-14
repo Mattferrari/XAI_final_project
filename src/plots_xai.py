@@ -96,8 +96,12 @@ def shap_dependence(cfg, res, feats, tda_feat, pretty):
 
 
 def ale_figure(cfg, curves, feats, pretty):
-    fig, axes = plt.subplots(1, len(feats), figsize=(3.7 * len(feats), 3.9), squeeze=False)
-    axes = axes[0]
+    ncol = 4
+    nrow = int(np.ceil(len(feats) / ncol))
+    fig, axes = plt.subplots(nrow, ncol, figsize=(3.8 * ncol, 3.6 * nrow), squeeze=False)
+    axes = axes.ravel()
+    for ax in axes[len(feats):]:
+        ax.axis("off")
     style = {"A": (BLUE, "Modelo A"), "B": (AQUA, "Modelo B"), "BT": (ORANGE, "Modelo B+TDA")}
     for ax, f in zip(axes, feats):
         keys = [k for k in curves if k[1] == f]
@@ -111,10 +115,11 @@ def ale_figure(cfg, curves, feats, pretty):
         ax.axhline(0, color=INK2, lw=0.8)
         ax.set_xlabel(pretty(f), fontsize=9)
         ax.set_title(pretty(f), fontsize=9.5)
-    axes[0].set_ylabel("Efecto en P(hipotensión), centrado")
+    for r in range(nrow):
+        axes[r * ncol].set_ylabel("Efecto en P(hipotensión), centrado")
     axes[0].legend(fontsize=7)
-    fig.suptitle("ALE propio (línea continua) frente a PDP (punteada), sobre validación; "
-                 "eje x entre los cuantiles extremos de cada modelo")
+    fig.suptitle("ALE propio (continua) frente a PDP (punteada), sobre validación. Fila 1: features fijadas a priori; "
+                 "fila 2: las 3 más importantes del modelo B según SHAP")
     savefig(fig, "13_ale_vs_pdp", cfg)
 
 
@@ -174,6 +179,9 @@ def local_figure(cfg, picks, base, thr, pretty, n_feats=8):
             axw.text(cum + v, i, f" {v:+.2f} " , va="center", ha="left" if v > 0 else "right", fontsize=7,
                      color=INK2)
             cum += v
+        lefts = np.cumsum([base] + [v for _, v in items])
+        span = lefts.max() - lefts.min()
+        axw.set_xlim(lefts.min() - 0.18 * span, lefts.max() + 0.18 * span)
         axw.axvline(base, color=INK2, lw=0.8, ls=":")
         axw.axvline(cum, color=INK, lw=1)
         axw.set_yticks(range(len(items)), [lab for lab, _ in items], fontsize=7.5)

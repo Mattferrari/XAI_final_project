@@ -46,23 +46,35 @@ def models_dir(cfg):
 
 
 # ------------------------------------------------------------------ fitting
-def lgbm_search(Xtr, ytr, Xva, yva, seed: int, n_iter: int = 20) -> dict:
+def lgbm_search(Xtr, ytr, Xva, yva, seed: int, n_iter: int = 30, tol: float = 0.005) -> dict:
+    """Random search with early stopping on validation.
+
+    Selection rule (to avoid an overfitted main model, as the assignment requires): among the configs
+    whose validation AUROC is within ``tol`` of the best one, keep the one with the SMALLEST
+    train-validation AUROC gap (a "one-standard-error"-style rule favouring simpler models).
+    """
     rng = np.random.default_rng(seed)
-    best = None
+    trials = []
     for _ in range(n_iter):
-        params = dict(num_leaves=int(rng.choice([7, 15, 31, 63])),
-                      min_child_samples=int(rng.choice([20, 50, 100, 200])),
+        params = dict(num_leaves=int(rng.choice([3, 7, 15, 31, 63])),
+                      min_child_samples=int(rng.choice([50, 100, 200, 400, 800])),
                       learning_rate=0.03,
                       subsample=float(rng.choice([0.7, 0.85, 1.0])), subsample_freq=1,
                       colsample_bytree=float(rng.choice([0.5, 0.7, 0.9])),
-                      reg_lambda=float(rng.choice([0.0, 1.0, 5.0, 20.0])),
+                      reg_lambda=float(rng.choice([0.0, 1.0, 5.0, 20.0, 50.0])),
                       max_depth=-1)
         m = lgb.LGBMClassifier(n_estimators=3000, random_state=seed, n_jobs=N_THREADS, verbose=-1, **params)
         m.fit(Xtr, ytr, eval_set=[(Xva, yva)], eval_metric="binary_logloss",
               callbacks=[lgb.early_stopping(100, verbose=False)])
-        auc = roc_auc_score(yva, m.predict_proba(Xva)[:, 1])
-        if best is None or auc > best["val_auroc"]:
-            best = {"params": params, "n_estimators": int(m.best_iteration_ or 3000), "val_auroc": float(auc)}
+        auc_va = roc_auc_score(yva, m.predict_proba(Xva)[:, 1])
+        auc_tr = roc_auc_score(ytr, m.predict_proba(Xtr)[:, 1])
+        trials.append({"params": params, "n_estimators": int(m.best_iteration_ or 3000), "val_auroc": float(auc_va),
+                       "train_auroc": float(auc_tr), "gap": float(auc_tr - auc_va)})
+    best_val = max(t["val_auroc"] for t in trials)
+    ok = [t for t in trials if t["val_auroc"] >= best_val - tol]
+    best = dict(min(ok, key=lambda t: t["gap"]))  # copy: avoids a self-reference inside "trials"
+    best["best_val_auroc_any"] = best_val
+    best["trials"] = trials
     return best
 
 
@@ -90,7 +102,7 @@ def train_scenario(name: str, df: pd.DataFrame, feats: list[str], cfg: dict, wit
     Xtr, ytr, Xva, yva = tr[feats], tr.label.to_numpy(), va[feats], va.label.to_numpy()
     out = {"features": feats}
     best = lgbm_search(Xtr, ytr, Xva, yva, cfg["seed"])
-    log.info("[%s] LightGBM best: %s", name, best)
+    log.info("[%s] LightGBM chosen: %s", name, {k: v for k, v in best.items() if k != "trials"})
     out["lgbm_best"] = best
     out["lgbm"] = [fit_lgbm(Xtr, ytr, best, s) for s in cfg["models"]["lgbm_seeds"]]
     if with_lr:
@@ -120,6 +132,8 @@ def run_experiments(cfg: dict):
                "B": train_scenario("B", B, classical, cfg),
                "BT": train_scenario("BT", B, classical + tda, cfg, with_lr=False)}
     evaluate_all(cfg, A, B, bundles)
+    a_to_b_sensitivity(cfg)      # critique: model selection on A says nothing about B
+    parsimonious_models(cfg)     # action 4.1: reduced model from SHAP ranking (validation)
 
 
 def _scores(bundles, df):
@@ -198,9 +212,78 @@ def evaluate_all(cfg: dict, A=None, B=None, bundles=None):
             rows.append({"entrena": tr, "evalua": te, "seed": s, "auroc": roc_auc_score(d.label, p),
                          "auprc": average_precision_score(d.label, p)})
     pd.DataFrame(rows).to_csv(mdir / "per_seed_metrics.csv", index=False)
-    json.dump({k: {"lgbm_best": v["lgbm_best"], "lr_C": v.get("lr_C")} for k, v in bundles.items()},
-              open(mdir / "best_params.json", "w"), indent=1)
+    json.dump({k: {"lgbm_best": {a: b for a, b in v["lgbm_best"].items() if a != "trials"},
+                   "lgbm_trials": [{a: b for a, b in t.items() if a != "trials"} for t in v["lgbm_best"].get("trials", [])],
+                   "lr_C": v.get("lr_C")} for k, v in bundles.items()},
+              open(mdir / "best_params.json", "w", encoding="utf-8"), indent=1)
 
     from src.plots import performance_figures
     performance_figures(cfg, preds, res)
     return res
+
+
+def a_to_b_sensitivity(cfg: dict):
+    """Critical check: for every LightGBM config tried in scenario A, AUROC on val A vs val B.
+    Shows whether the usual model selection (on easy negatives) says anything about performance in
+    the gray zone. Uses validation sets only."""
+    import lightgbm as lgb  # noqa: F811
+    A, B, classical, _ = load_tables(cfg)
+    trials = json.loads((cfg["paths"]["metrics"] / "best_params.json").read_text())["A"]["lgbm_trials"]
+    tr, vaA, vaB = A[A.split == "train"], A[A.split == "val"], B[B.split == "val"]
+    rows = []
+    for i, t in enumerate(trials):
+        m = lgb.LGBMClassifier(n_estimators=t["n_estimators"], random_state=cfg["seed"], n_jobs=N_THREADS,
+                               verbose=-1, **t["params"]).fit(tr[classical], tr.label)
+        rows.append({"config": i, "num_leaves": t["params"]["num_leaves"],
+                     "min_child_samples": t["params"]["min_child_samples"], "n_estimators": t["n_estimators"],
+                     "auroc_val_A": roc_auc_score(vaA.label, m.predict_proba(vaA[classical])[:, 1]),
+                     "auroc_val_B": roc_auc_score(vaB.label, m.predict_proba(vaB[classical])[:, 1])})
+    d = pd.DataFrame(rows)
+    d.to_csv(cfg["paths"]["metrics"] / "sensitivity_A_configs_on_B.csv", index=False)
+    from src.plots import BLUE, INK2, plt, savefig
+    fig, ax = plt.subplots(figsize=(6, 4.4))
+    sc = ax.scatter(d.auroc_val_A, d.auroc_val_B, c=np.log2(d.num_leaves), cmap="Blues", vmin=0, s=45,
+                    edgecolors=INK2, linewidths=0.5)
+    cb = fig.colorbar(sc, ax=ax)
+    cb.set_ticks(np.log2([3, 7, 15, 31, 63]), labels=["3", "7", "15", "31", "63"])
+    cb.set_label("num_leaves")
+    ax.axhline(0.5, color="#cccccc", lw=1)
+    ax.set(xlabel="AUROC validación A (negativos fáciles)", ylabel="AUROC validación B (zona gris)",
+           title="30 configuraciones de LightGBM entrenadas en A:\nsu ranking en A no predice su utilidad en B")
+    savefig(fig, "04_sensibilidad_configs_A_en_B", cfg)
+    return d
+
+
+def parsimonious_models(cfg: dict, ks=(3, 5, 8, 12, 20)):
+    """Action 4.1 (remove redundant features): retrain model B on the top-k features ranked by mean
+    |SHAP| on the VALIDATION set (the test set is not used for the ranking), and compare test AUROC
+    and AUPRC (patient bootstrap CIs) with the full model and with the TDA model."""
+    import shap
+    A, B, classical, tda = load_tables(cfg)
+    full = joblib.load(models_dir(cfg) / "B.joblib")
+    tr, va, te = B[B.split == "train"], B[B.split == "val"], B[B.split == "test"].reset_index(drop=True)
+    sv = np.mean([np.abs(shap.TreeExplainer(m).shap_values(va[classical])).mean(0) for m in full["lgbm"]], axis=0)
+    rank = list(pd.Series(sv, index=classical).sort_values(ascending=False).index)
+    rows = []
+    for k in list(ks) + [len(classical)]:
+        feats = rank[:k]
+        P = np.mean([fit_lgbm(tr[feats], tr.label, full["lgbm_best"], s).predict_proba(te[feats])[:, 1]
+                     for s in cfg["models"]["lgbm_seeds"]], axis=0)
+        d = te.assign(score=P)
+        ci = bootstrap_ci(d, "score", 0.5, cfg["evaluation"]["n_bootstrap"], cfg["seed"], keys=("auroc", "auprc"))
+        rows.append({"k": k, "features": ", ".join(feats), "auroc": roc_auc_score(te.label, P),
+                     "auprc": average_precision_score(te.label, P)} | ci)
+        log.info("parsimonious k=%d AUROC %.3f", k, rows[-1]["auroc"])
+    d = pd.DataFrame(rows)
+    d.to_csv(cfg["paths"]["metrics"] / "parsimonious_B.csv", index=False)
+    from src.plots import AQUA, INK2, plt, savefig
+    fig, ax = plt.subplots(figsize=(6.4, 4))
+    ax.fill_between(d.k, d.auroc_lo, d.auroc_hi, color=AQUA, alpha=0.2, lw=0)
+    ax.plot(d.k, d.auroc, marker="o", color=AQUA, label="LightGBM B con top-k features (SHAP en validación)")
+    ax.set_xscale("log")
+    ax.set_xticks(d.k, [str(k) for k in d.k])
+    ax.set(xlabel="Número de features (top-k según |SHAP| en validación)", ylabel="AUROC test B (IC 95 %)",
+           title="Modelo reducido: ¿cuántas features hacen falta?")
+    ax.legend(fontsize=8, loc="lower right")
+    savefig(fig, "05_modelo_reducido_B", cfg)
+    return d

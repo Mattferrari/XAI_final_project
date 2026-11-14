@@ -9,3 +9,5 @@ mlruns/
 *.npz
 *.joblib
 results/cache/
+*.npy
+results/models/

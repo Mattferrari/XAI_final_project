@@ -123,14 +123,16 @@ def performance_figures(cfg, preds: dict, res: pd.DataFrame):
             ax.plot([x[f"{met}_lo"], x[f"{met}_hi"]], [yv, yv], color=c, lw=2, solid_capstyle="round")
             ax.scatter([x[met]], [yv], color=c, s=40, zorder=3, edgecolors="white", linewidths=1.5)
             ax.text(x[f"{met}_hi"] + 0.01, yv, f"{x[met]:.3f}", va="center", fontsize=8, color=INK2)
-        ax.set_title(ttl + (" (prevalencia de test = 0,20)" if met == "auprc" else "") + " · IC 95 % bootstrap por paciente")
+        ax.set_title(ttl + (" (prevalencia de test = 0,20; línea gris = azar)" if met == "auprc" else " (línea gris = azar)"))
         ax.axvline(0.5 if met == "auroc" else 0.2, color="#cccccc", lw=1)
-        ax.set_xlim(0.15 if met == "auprc" else 0.45, 1.05)
+        lo = min(r[f"{met}_lo"].min(), 0.5 if met == "auroc" else 0.2) - 0.05
+        ax.set_xlim(max(lo, 0), 1.08)
     axes[0].set_yticks(ypos, r.etiqueta)
     for yv, (_, x) in zip(ypos, r.iterrows()):
         if x.evalua == "B" and x.entrena == "—":
             for ax in axes:
                 ax.axhline(yv + 0.5, color=INK2, lw=0.8)
+    fig.suptitle("Matriz de experimentos (entrena→evalúa) · IC 95 % por bootstrap a nivel de paciente")
     savefig(fig, "02_matriz_experimentos_ic", cfg)
 
     # 3) calibration

@@ -1,18 +1,26 @@
-[
- {
-  "title": "Falsa alarma (FP)",
-  "caseid": 2434,
-  "t_s": 2040,
-  "p": 0.21087897160850821,
-  "label": 0,
-  "thr": 0.1817534069316737
- },
- {
-  "title": "Hipotensión no detectada (FN)",
-  "caseid": 306,
-  "t_s": 2850,
-  "p": 0.1362935080721047,
-  "label": 1,
-  "thr": 0.1817534069316737
- }
+[
+ {
+  "title": "Acierto anticipado (VP)",
+  "caseid": 5100,
+  "t_s": 3090,
+  "p": 0.24800309112873947,
+  "label": 1,
+  "thr": 0.14056793436020754
+ },
+ {
+  "title": "Falsa alarma (FP)",
+  "caseid": 1752,
+  "t_s": 8640,
+  "p": 0.21520081148551182,
+  "label": 0,
+  "thr": 0.14056793436020754
+ },
+ {
+  "title": "HipotensiÃ³n no detectada (FN)",
+  "caseid": 2331,
+  "t_s": 2490,
+  "p": 0.12699283579243037,
+  "label": 1,
+  "thr": 0.14056793436020754
+ }
 ]

@@ -168,7 +168,10 @@ def run_xai(cfg: dict):
 
     # ---- ALE (+ PDP for contrast) on validation data, probability scale
     ale_rows = []
+    # CLAUDE.md features + the 3 most important features of model B (by mean |SHAP|) not already listed
     ale_feats = ["MAP_now", "MAP_slope5", "SI_now", top_tda]
+    top_B = [f for f in mean_abs(shap_res["B"]["sv"], shap_res["B"]["feats"]).index if f not in ale_feats][:3]
+    ale_feats += top_B
     curves = {}
     for name, scen in [("A", "A"), ("B", "B"), ("BT", "B")]:
         feats = bundles[name]["features"]
@@ -221,7 +224,7 @@ def local_cases(cfg, bundle, test, val, sres, xdir):
                       "sv": sres["sv"][i], "x": sres["X"].iloc[i]})
     json.dump([{"title": c["title"], "caseid": int(c["row"].caseid), "t_s": int(c["row"].t_s), "p": c["p"],
                 "label": int(c["row"].label), "thr": thr} for c in picks],
-              open(xdir / "local_cases.json", "w"), indent=1, ensure_ascii=False)
+              open(xdir / "local_cases.json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     P.local_figure(cfg, picks, sres["base"], thr, pretty)
 
 
@@ -324,5 +327,5 @@ def run_xai_eval(cfg: dict):
     out["randomization"] = rand.groupby("modelo")[["spearman_vs_real", "auroc_test"]].mean().to_dict()
     out["stability"] = stab.groupby("modelo")[["spearman", "top5_overlap"]].mean().to_dict()
     out["agreement"] = agree.set_index("modelo")[["spearman", "top5_overlap"]].to_dict()
-    json.dump(out, open(xdir / "xai_eval_summary.json", "w"), indent=1)
+    json.dump(out, open(xdir / "xai_eval_summary.json", "w", encoding="utf-8"), indent=1)
     log.info("XAI eval summary: %s", out)
