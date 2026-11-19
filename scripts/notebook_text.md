@@ -27,8 +27,10 @@ Este notebook **no reentrena nada**: importa el código de `src/` y carga los re
 evento (franjas rojas). Los negativos de B (cuadrados) están en la zona gris. No hay muestras dentro de un evento ni en
 los 15 min posteriores.
 %%
-**Por qué A es "fácil".** En A, *toda* muestra con MAP_now ≤ 75 es positiva por construcción, porque los negativos
-exigen MAP > 75. Basta con leer la MAP actual. En B, el emparejamiento deja exactamente 4 negativos por positivo en
+**Por qué A es "fácil".** Ser positivo no depende de MAP_now: exige que empiece un evento (MAP < 65 durante ≥ 60 s)
+en los 5 min siguientes. Pero en A los negativos solo se aceptan con MAP > 75, así que una muestra con MAP_now ≤ 75 que
+*no* va seguida de un evento se excluye del conjunto. Resultado: en A, toda muestra que queda con MAP_now ≤ 75 es
+positiva, y basta con leer la MAP actual para acertar. En B, el emparejamiento deja exactamente 4 negativos por positivo en
 cada bin de MAP_now y las medias coinciden, así que la MAP actual ya no puede separar las clases.
 %%
 ## 2. Modelos y evaluación
