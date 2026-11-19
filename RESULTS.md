@@ -167,3 +167,14 @@ Orden de trabajo: primero punta a punta con ~20 casos, luego escalar a ~800.
 - Corrección: los JSON se escribían en cp1252 en Windows; ahora se fuerza UTF-8.
 - **Pendiente de decisión de Matteo:** la extensión opcional del horizonte (3/5/10/15 min, sección 9) no se ha
   empezado, como indica el briefing. El contrafactual opcional tampoco se ha hecho.
+
+## 2026-11-19 — Análisis complementarios (a petición de Matteo)
+
+- **Diferencia emparejada TDA (B→B, test):** AUROC(LightGBM + TDA) − AUROC(LightGBM) = +0,006, IC 95 %
+  [−0,002; +0,014] por bootstrap emparejado a nivel de paciente (1.000 réplicas, semilla 42, 112 pacientes de test),
+  P(diferencia ≤ 0) = 0,068. Calculado sobre `results/metrics/preds_B_test.parquet`. El IC incluye el 0: mejora
+  pequeña y no significativa al 5 %.
+- **Cuota SHAP de la TDA en el modelo BT:** 14,1 % del |SHAP| total; la mejor es `TDA_MAP_h0_entropy` (puesto 7,
+  3,6 %), luego `TDA_HR_h1_total` (puesto 8, 3,0 %). ALE de `TDA_MAP_h0_entropy`: rango 1,7 pp.
+- **Redundancia de las features clásicas (train B, |Spearman|):** 19 pares > 0,8; máximos MAP_slope10–DBP_slope10
+  0,94, MAP_slope10–SBP_slope10 0,93, MAP_slope5–SBP/DBP_slope5 0,92.
