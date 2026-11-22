@@ -173,3 +173,46 @@ diseñado para ello (B).
   la prevalencia se ha fijado artificialmente al 20 %.
 - **TDA:** el resultado nulo vale para esta configuración (resolución de 2 s, d = 3, τ = 10 s, ventanas de 10 min). No
   descarta que la TDA sobre ondas de alta resolución aporte.
+%%
+## 8. Extensión: un modelo para todos los escenarios (N) y modelos más potentes
+
+A y B son **diseños experimentales** para desenmascarar el atajo. Pero el modelo que se usaría en quirófano tiene que
+funcionar con cualquier paciente. Por eso añadimos el **escenario N**: todas las muestras válidas, sin seleccionar
+negativos, con la prevalencia natural (≈ 3 %) y el mismo split por paciente. A y B son subconjuntos de N, y al
+reconstruirlos salen idénticos a los guardados.
+
+También probamos modelos **más potentes**: una MLP sobre las features y dos redes sobre la **señal cruda** de 10 min
+(CNN 1D y GRU), que aprenden sus propias features. Todos los modelos se entrenan en A, B y N y se evalúan en todos
+los test, además de en dos franjas del test N: la zona gris natural (65–75, sin emparejar) y MAP > 75.
+%%
+**Lectura de la matriz.**
+- **Las redes no ganan.** En la zona gris emparejada (test B), GRU, CNN y MLP quedan en 0,62–0,65 frente a 0,655 de
+  LightGBM. Ninguna diferencia emparejada es significativa (GRU − LightGBM = −0,002 [−0,026; 0,020]). La GRU tenía
+  0,70 en validación, pero en test queda igual: es el optimismo de elegir en validación.
+- **El modelo general (N)** obtiene 0,85 en el test natural (umbral MAP: 0,80) y 0,71–0,72 en la zona gris natural,
+  donde gana al especialista B (+0,049 [0,022; 0,076]). En la zona gris emparejada el especialista B gana un poco
+  (−0,034 [−0,058; −0,008]).
+- **Los especialistas se rompen fuera de su franja.** La CNN entrenada en B obtiene 0,27 en el test A: ranking
+  invertido, porque nunca vio MAP > 75.
+- **En uso real**, el modelo N da ~19 falsas alarmas por hora con sensibilidad 0,8, y solo ~1 de cada 9 avisos es
+  verdadero. Un AUROC global de 0,85 esconde un rendimiento mucho peor justo donde importa.
+%%
+**¿Qué mira el modelo general?** Con MAP > 75, la MAP actual pesa un 16 %, y en la zona gris un 29 %. El modelo
+combina nivel y tendencia, y en la zona gris se apoya *más* en el nivel. Con prevalencia natural es legítimo: dentro
+de 65–75, cuanto más cerca de 65, más riesgo (el umbral MAP da 0,656 ahí). Pero es justo lo que el escenario B
+neutraliza.
+%%
+**Integrated Gradients de la CNN (implementación propia en `src/deep.py`).** IG reparte la diferencia
+f(x) − f(base) entre cada señal y cada instante de la ventana. La base es la media de train. Comprobamos la
+completitud: el error es ~0,02 en logit frente a diferencias de 1–3.
+- La CNN-N concentra la atribución en el último minuto y en la MAP: lee sobre todo el nivel reciente.
+- La CNN-B reparte más por la ventana. El pico en el borde inicial (−10 min) es casi seguro un artefacto del
+  padding de las convoluciones.
+
+**Sanity check de aleatorización.** El mapa de IG de la red entrenada se parece bastante al de la misma red con
+pesos aleatorios en la zona gris de la CNN-N (ρ = 0,60). Parte de la estructura del mapa la imponen la arquitectura y
+la entrada, no lo aprendido. Las explicaciones de redes sobre señal cruda necesitan este control.
+
+**Atribución por señal (fig. 34).** La CNN-B y LightGBM-B rinden igual, pero no "miran" lo mismo: la CNN reparte
+hacia FC y SpO₂, y LightGBM se concentra en la PAD. Es otra muestra de que modelos igual de buenos pueden dar
+explicaciones distintas (infraespecificación).

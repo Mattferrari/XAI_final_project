@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -101,6 +102,42 @@ def add_tda(B: pd.DataFrame, cfg: dict, n_jobs: int = -2) -> pd.DataFrame:
     log.info("TDA for %d windows in %.1f min", len(B), (time.time() - t0) / 60)
     T = pd.concat(parts, ignore_index=True)
     return B.merge(T, on=["caseid", "t_idx"], how="left", validate="one_to_one")
+
+
+def build_natural(cfg: dict, n_jobs: int = -2) -> dict:
+    """Scenario N (extension): all non-excluded samples at natural prevalence, same patient split.
+
+    Rebuilds the candidate samples, checks that scenarios A and B rebuilt from them are identical to
+    the saved tables (so the extension cannot silently change the main results), and saves
+    ``samples_N.parquet``. No TDA (the TDA ablation only concerns scenario B).
+    """
+    from src.windows import build_scenarios as _bs
+    proc = cfg["paths"]["processed"]
+    splits = json.loads(Path(cfg["paths"]["splits"]).read_text())
+    caseids = sorted(c for ids in splits.values() for c in ids)
+    t0 = time.time()
+    samples = build_samples(cfg, caseids, n_jobs)
+    log.info("N candidate samples: %d (%.1fs)", len(samples), time.time() - t0)
+    split_of = {c: s for s, ids in splits.items() for c in ids}
+    A2, B2, _ = _bs(samples, splits, cfg)
+    for name, new in [("A", A2), ("B", B2)]:
+        old = pd.read_parquet(proc / f"samples_{name}.parquet")
+        cols = [c for c in new.columns]
+        pd.testing.assert_frame_equal(old[cols].reset_index(drop=True), new[cols].reset_index(drop=True))
+        log.info("scenario %s reproduced identically (%d rows)", name, len(new))
+    N = samples.assign(split=samples.caseid.map(split_of), scenario="N",
+                       in_A=samples.in_A, in_B=samples.in_B).drop(columns=["in_N"])
+    N.to_parquet(proc / "samples_N.parquet", index=False)
+    stats = {}
+    for split in ["train", "val", "test"]:
+        s = N[N.split == split]
+        stats[f"N_{split}"] = {"n": int(len(s)), "n_pos": int(s.label.sum()), "prevalence": float(s.label.mean()),
+                               "n_cases": int(s.caseid.nunique()),
+                               "n_gray": int(((s.MAP_now >= 65) & (s.MAP_now <= 75)).sum())}
+    out = cfg["paths"]["metrics"] / "ext"
+    out.mkdir(exist_ok=True)
+    (out / "dataset_stats_N.json").write_text(json.dumps(stats, indent=1))
+    return stats
 
 
 def build_all(cfg: dict, n_jobs: int = -2, max_cases: int | None = None) -> dict:

@@ -3,6 +3,7 @@
     python scripts/run_all.py --all                 # everything (uses cached data when present)
     python scripts/run_all.py --download --n 800    # only download
     python scripts/run_all.py --dataset --train --xai --xai-eval
+    python scripts/run_all.py --ext                 # extension: scenario N + neural models (needs torch)
 """
 from __future__ import annotations
 
@@ -28,6 +29,9 @@ def main():
     ap.add_argument("--xai", action="store_true")
     ap.add_argument("--xai-eval", action="store_true")
     ap.add_argument("--horizon", action="store_true", help="optional horizon sweep")
+    ap.add_argument("--ext", action="store_true", help="extension: scenario N + neural models + their XAI")
+    ap.add_argument("--ext-stage", default="data,train,eval,xai,plots",
+                    help="comma-separated subset of data,train,eval,xai,plots for --ext")
     ap.add_argument("--max-cases", type=int, default=None, help="use only the first N downloaded cases")
     ap.add_argument("--n-boot", type=int, default=None)
     args = ap.parse_args()
@@ -57,6 +61,23 @@ def main():
     if args.all or args.xai_eval:
         from src.xai import run_xai_eval
         run_xai_eval(cfg)
+    if args.ext:
+        stages = args.ext_stage.split(",")
+        if "data" in stages:
+            from src.dataset import build_natural
+            print(json.dumps(build_natural(cfg), indent=1))
+        from src import extension
+        if "train" in stages:
+            extension.train_all(cfg)
+        if "eval" in stages:
+            extension.evaluate(cfg)
+            from src.ext_paired import paired
+            paired(cfg)
+        if "xai" in stages:
+            print(json.dumps(extension.explain(cfg), indent=1))
+        if "plots" in stages:
+            from src.plots_ext import ext_figures
+            ext_figures(cfg)
     if args.horizon:
         from src.train import run_horizon_sweep
         run_horizon_sweep(cfg)

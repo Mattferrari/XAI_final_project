@@ -65,7 +65,8 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt    # en Lin
 ```
 
 `scripts/run_all.py` admite etapas sueltas: `--download --n 800`, `--dataset`, `--checks`, `--train`, `--xai` y
-`--xai-eval`. La descarga se cachea por caso en `data/raw/` y se puede reanudar. Tiempos aproximados en un portátil
+`--xai-eval`. La extensión (escenario N y redes neuronales, requiere PyTorch; GPU recomendada) se lanza con
+`--ext`: unas 1,5 h en una RTX 5070, reanudable porque los modelos terminados se cargan de disco. La descarga se cachea por caso en `data/raw/` y se puede reanudar. Tiempos aproximados en un portátil
 con 20 núcleos: descarga de 800 casos en unos 25 min, dataset con TDA en unos 10 min, modelos con bootstrap en unos
 5 min y XAI más su evaluación en unos 10 min.
 
@@ -77,6 +78,7 @@ modelos → XAI → acciones → crítica) cargando los resultados cacheados.
 ```
 configs/default.yaml   parámetros (rutas, semillas, umbrales, ventanas, TDA)
 src/                   download, preprocess, windows, features, tda, dataset, train, evaluate, xai, plots, plots_xai
+                       extensión: extension (escenario N), deep (MLP/CNN/GRU + Integrated Gradients), ext_paired, plots_ext
 scripts/run_all.py     pipeline completo con flags por etapa
 tests/                 tests de cordura (sin fuga temporal, splits disjuntos, emparejamiento, exclusiones)
 results/metrics/       CSV/JSON con todas las métricas y resultados de XAI
@@ -116,6 +118,32 @@ salen de [results/metrics/](results/metrics/); la bitácora completa está en [R
    (0,961–0,965) van de 0,49 a 0,64 en la zona gris: es **infraespecificación**, y la validación sesgada no sirve
    para elegir el modelo.
 
+### Extensión: un modelo para todos los escenarios y modelos más potentes
+
+A y B son diseños experimentales. El modelo que se desplegaría debe entrenarse con **todas** las muestras válidas
+(escenario **N**: prevalencia natural del 3 %, mismo split por paciente). Además, se comparan modelos más potentes:
+una MLP sobre las features y dos redes sobre la **señal cruda** de 10 min (CNN 1D y GRU). Todos se entrenan en A, B y
+N y se evalúan en todos los test ([matriz completa](results/figures/30_matriz_auroc_extension.png)).
+
+| Modelo | Test B (zona gris emparejada) | Test N (natural) | N, solo zona gris | N, solo MAP > 75 |
+|---|---|---|---|---|
+| Umbral de MAP actual | 0,503 | 0,803 | 0,656 | 0,676 |
+| B · LightGBM | 0,655 | 0,711 | 0,666 | 0,714 |
+| B · GRU (señal cruda) | 0,653 | 0,554 | 0,675 | 0,595 |
+| N · LightGBM | 0,621 | 0,853 | 0,714 | 0,806 |
+| N · CNN (señal cruda) | 0,635 | 0,848 | 0,722 | 0,782 |
+| N · GRU (señal cruda) | 0,639 | 0,858 | 0,724 | 0,813 |
+
+6. **Más potencia de modelo no aporta.** En la zona gris, las redes empatan con LightGBM (GRU − LightGBM =
+   −0,002 [−0,026; 0,020], diferencia emparejada por paciente). El techo lo pone la información disponible, no el
+   modelo.
+7. **El modelo general (N)** obtiene 0,85 en la población natural, pero 0,71–0,72 en la zona gris y ~19 falsas alarmas
+   por hora con sensibilidad 0,8. Un AUROC global alto esconde el rendimiento donde importa, así que hay que reportar
+   por estratos. Los especialistas entrenados solo en B se rompen fuera de su franja (CNN-B: 0,27 en el test A).
+8. **XAI de la extensión.** SHAP del modelo N por franjas muestra que en la zona gris usa *más* la MAP actual (29 %
+   frente a 16 %). Integrated Gradients (implementación propia) de la CNN concentra la atribución en el último minuto,
+   pero el sanity check de aleatorización da ρ = 0,60 en un caso: parte del mapa no depende de lo aprendido.
+
 Figuras principales: [ranking SHAP A frente a B](results/figures/11_shap_ranking_A_vs_B.png),
 [matriz de experimentos](results/figures/02_matriz_experimentos_ic.png),
 [ALE frente a PDP](results/figures/13_ale_vs_pdp.png), [casos locales](results/figures/15_casos_locales_B.png),
@@ -144,12 +172,14 @@ Figuras principales: [ranking SHAP A frente a B](results/figures/11_shap_ranking
 - Adebayo, J. et al. (2018). Sanity checks for saliency maps. *NeurIPS*.
 - D'Amour, A. et al. (2022). Underspecification presents challenges for credibility in modern machine learning.
   *JMLR* 23(226).
+- Sundararajan, M., Taly, A. y Yan, Q. (2017). Axiomatic attribution for deep networks (Integrated Gradients).
+  *ICML*.
 - Tralie, C., Saul, N. y Bar-On, R. (2018). Ripser.py: A lean persistent homology library for Python. *JOSS*.
 
 ## Créditos de código
 
 No se ha copiado código externo. Se usan las librerías de código abierto listadas en `requirements.txt`: `vitaldb`
 para el acceso a los datos, `ripser` (Tralie et al., 2018, *JOSS*) para la homología persistente, `shap` (TreeSHAP),
-`lightgbm` y `scikit-learn`. El ALE, el beeswarm, el waterfall, el bootstrap por paciente y el procedimiento ROAR
+`lightgbm`, `scikit-learn` y `torch` (redes de la extensión). El ALE, Integrated Gradients, el beeswarm, el waterfall, el bootstrap por paciente y el procedimiento ROAR
 son implementaciones propias. El código se ha desarrollado con ayuda de un asistente de IA generativa (Claude), tal
 como permite el enunciado.

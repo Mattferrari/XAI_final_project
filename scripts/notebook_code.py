@@ -123,3 +123,20 @@ print("AUROC val A: %.3f–%.3f | AUROC val B: %.3f–%.3f | Spearman = %.2f" % 
     sens.auroc_val_A.min(), sens.auroc_val_A.max(), sens.auroc_val_B.min(), sens.auroc_val_B.max(),
     spearmanr(sens.auroc_val_A, sens.auroc_val_B).statistic))
 # %%
+
+# %%
+ext = MET / "ext"
+print(json.dumps(json.loads((ext / "dataset_stats_N.json").read_text()), indent=1))
+fig("30_matriz_auroc_extension", 900)
+# %%
+fig("31_zona_gris_todos_los_modelos", 1100)
+em = pd.read_csv(ext / "ext_metrics.csv")
+display(em[em.evalua.isin(["B", "N", "N_gris"])][["entrena", "modelo", "evalua", "auroc", "auroc_lo", "auroc_hi",
+                                                  "auprc", "prevalence", "sens", "ppv", "fa_per_hour"]])
+pd.read_csv(ext / "paired_differences.csv")
+# %%
+fig("32_shap_modelo_natural_por_franja", 750)
+# %%
+fig("33_ig_cnn_mapas", 1000)
+fig("34_atribucion_por_senal_cnn_vs_lgbm", 700)
+print(json.dumps(json.load(open(ext / "ext_xai_summary.json", encoding="utf-8")), indent=1))

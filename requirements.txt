@@ -1,3 +1,5 @@
+# torch (only for the extension, src/deep.py): CUDA 12.8 build; on CPU-only machines drop this index line
+--extra-index-url https://download.pytorch.org/whl/cu128
 ipykernel==7.4.0
 joblib==1.6.0
 jupyter==1.1.1
@@ -16,3 +18,4 @@ seaborn==0.13.2
 shap==0.54.1
 tqdm==4.70.1
 vitaldb==1.7.2
+torch==2.11.0

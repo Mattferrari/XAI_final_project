@@ -74,11 +74,15 @@ def label_case(caseid: int, df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     in_A = ~excluded & (positive | ((map_now > w["easy_negative_map"]) & (hor_min > w["easy_negative_map"])))
     in_B = ~excluded & gray
 
+    # Scenario N ("natural", extension approved by Matteo on 2026-11-19): every non-excluded sample,
+    # no selection of negatives. A and B are subsets of N.
+    in_N = ~excluded
+
     out = pd.DataFrame({
         "caseid": caseid, "t_idx": ts, "t_s": ts * dt, "label": positive.astype(int),
-        "MAP_now": map_now, "in_A": in_A, "in_B": in_B,
+        "MAP_now": map_now, "in_A": in_A, "in_B": in_B, "in_N": in_N,
     })
-    return out[out.in_A | out.in_B].reset_index(drop=True)
+    return out[out.in_N].reset_index(drop=True)
 
 
 def make_splits(caseids: list[int], cfg: dict) -> dict:
@@ -151,8 +155,9 @@ def build_scenarios(samples: pd.DataFrame, splits: dict, cfg: dict) -> tuple[pd.
         stats[f"B_{split}_natural"] = {"n": int(len(b)), "prevalence": float(b.label.mean()) if len(b) else None}
         A_parts.append(a if split == "train" else subsample_prevalence(a, prev, rng))
         B_parts.append(match_map_now(b, ratio, rng))
-    A = pd.concat(A_parts).assign(scenario="A").drop(columns=["in_A", "in_B"]).reset_index(drop=True)
-    B = pd.concat(B_parts).assign(scenario="B").drop(columns=["in_A", "in_B"]).reset_index(drop=True)
+    flags = [c for c in ["in_A", "in_B", "in_N"] if c in samples.columns]
+    A = pd.concat(A_parts).assign(scenario="A").drop(columns=flags).reset_index(drop=True)
+    B = pd.concat(B_parts).assign(scenario="B").drop(columns=flags).reset_index(drop=True)
     for name, d in [("A", A), ("B", B)]:
         for split in ["train", "val", "test"]:
             s = d[d.split == split]

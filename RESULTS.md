@@ -178,3 +178,79 @@ Orden de trabajo: primero punta a punta con ~20 casos, luego escalar a ~800.
   3,6 %), luego `TDA_HR_h1_total` (puesto 8, 3,0 %). ALE de `TDA_MAP_h0_entropy`: rango 1,7 pp.
 - **Redundancia de las features clásicas (train B, |Spearman|):** 19 pares > 0,8; máximos MAP_slope10–DBP_slope10
   0,94, MAP_slope10–SBP_slope10 0,93, MAP_slope5–SBP/DBP_slope5 0,92.
+
+## 2026-11-19/22 — Extensión aprobada por Matteo: escenario N (población natural) y redes neuronales
+
+**Motivación (Matteo, 2026-11-19):** el modelo debe poder usarse en cualquier situación, no solo en A o en B; y
+probar modelos más potentes (redes neuronales). A y B se mantienen como diseños experimentales; N es el modelo
+"desplegable".
+
+**Escenario N.** Todas las muestras no excluidas (mismas exclusiones que A/B, MAP_now ≥ 65), sin seleccionar
+negativos y con la prevalencia natural; mismo split por paciente. A y B son subconjuntos de N (test nuevo en
+`tests/test_sanity.py`); al reconstruir, A y B salen idénticos a los guardados (comprobado con
+`assert_frame_equal`). Tamaños: train 180.736 (prevalencia 3,1 %), val 34.588, test 37.188 (1.250 positivos,
+3,4 %; 7.434 en zona gris 65–75, prevalencia 11 %). Evaluación en test A, test B, test N y dos estratos del test N:
+zona gris (65–75, sin emparejar: aquí la MAP actual sí aporta algo, umbral MAP = 0,656) y MAP > 75.
+
+**Modelos nuevos** (`src/deep.py`, PyTorch 2.11 + CUDA, RTX 5070): MLP sobre las 34 features; CNN 1D residual con
+dilataciones sobre la señal cruda de 10 min (5 señales × 300 puntos, estandarizadas con estadísticas de train +
+máscara de ausentes); GRU bidireccional sobre la misma señal (submuestreada a 4 s). Early stopping por AUROC de
+validación, búsqueda de 3 capacidades por arquitectura en validación, ensemble de 3 semillas. Además, LR y LightGBM
+entrenados en N con el mismo pipeline que A/B (LightGBM-N: 3 hojas, 452 árboles, AUROC train 0,877 / val 0,857).
+Umbral de aviso siempre fijado en la validación del escenario de entrenamiento (sens. ≈ 0,80).
+
+**Resultados (AUROC test; IC 95 % bootstrap por paciente en `results/metrics/ext/ext_metrics.csv`, fig. 30–31):**
+
+| Entrena · modelo | Test A | Test B | Test N | N zona gris | N MAP > 75 |
+|---|---|---|---|---|---|
+| Umbral MAP | 0,921 | 0,503 | 0,803 | 0,656 | 0,676 |
+| A · LightGBM | 0,961 | 0,628 | 0,847 | 0,698 | 0,809 |
+| A · GRU | 0,963 | 0,538 | 0,846 | 0,678 | 0,806 |
+| B · LightGBM | 0,744 | 0,655 | 0,711 | 0,666 | 0,714 |
+| B · GRU | 0,516 | 0,653 | 0,554 | 0,675 | 0,595 |
+| B · CNN | 0,271 | 0,619 | 0,395 | 0,642 | 0,452 |
+| N · LightGBM | 0,947 | 0,621 | 0,853 | 0,714 | 0,806 |
+| N · CNN | 0,942 | 0,635 | 0,848 | 0,722 | 0,782 |
+| N · GRU | 0,950 | 0,639 | 0,858 | 0,724 | 0,813 |
+
+Diferencias emparejadas (`paired_differences.csv`, 1.000 réplicas por paciente):
+- Zona gris emparejada (B): GRU-B − LightGBM-B = −0,002 [−0,026; 0,020]; CNN-B −0,036 [−0,071; 0,000];
+  MLP-B −0,021 [−0,059; 0,011]. **Las redes no mejoran a LightGBM.** La GRU-B tenía 0,702 en validación frente a
+  0,672 de LightGBM, pero en test queda igual: optimismo por seleccionar en validación.
+- Test N: GRU-N − LightGBM-N = +0,004 [−0,005; 0,014]; CNN-N −0,005 [−0,016; 0,003]. Sin diferencias.
+  LightGBM-N − umbral MAP = +0,050 [0,026; 0,078].
+- Modelo general frente al especialista: en B, LightGBM-N − LightGBM-B = −0,034 [−0,058; −0,008] (el especialista
+  gana algo en la zona gris emparejada); en la zona gris natural, LightGBM-N − LightGBM-B = +0,049 [0,022; 0,076]
+  (gana el general, que puede usar el nivel de MAP, informativo cuando no se empareja).
+- Punto de operación en test N (modelo N): sensibilidad ≈ 0,78–0,80, VPP ≈ 0,10–0,11 y **18–21 falsas alarmas por
+  hora**. Con la prevalencia natural (3,4 %), un aviso de cada ~9 es verdadero.
+- Los modelos entrenados solo en B se rompen fuera de su franja: CNN-B 0,271 en test A (peor que el azar, ranking
+  invertido), GRU-B 0,516. Nunca vieron MAP > 75: un especialista solo debe usarse dentro de su dominio.
+
+**XAI de la extensión (`ext_xai_summary.json`, fig. 32–34):**
+- TreeSHAP de LightGBM-N por franja (fig. 32): la MAP actual es el 16 % del |SHAP| con MAP > 75 y el 29 % en la
+  zona gris; le siguen MAP mínima, % tiempo < 70 y las pendientes de PAD/PAS a 2 min (6–7 % cada una). El modelo
+  general combina nivel y tendencia; en la zona gris se apoya *más* en el nivel, no menos.
+- Integrated Gradients (implementación propia, base = media de train) de la CNN (fig. 33): completitud verificada
+  (error mediano 0,01–0,03 en logit frente a |f(x) − f(0)| mediano 0,9–2,9). CNN-N: la atribución se concentra en el
+  último ~1 min (56 % en los 2 últimos min en zona gris; 47 % con MAP > 75) y en la MAP (34 % en zona gris). CNN-B:
+  atribución repartida por la ventana (28 % en los 2 últimos min) y un pico en el borde inicial (−10 min), muy
+  probablemente un artefacto del padding de las convoluciones.
+- Sanity check de aleatorización del modelo (Adebayo): Spearman entre el mapa de IG del modelo entrenado y el de la
+  misma red con pesos aleatorios = 0,31 (CNN-B), 0,32 (CNN-N, MAP > 75) y **0,60 (CNN-N, zona gris)**. En este
+  último caso buena parte de la estructura del mapa (concentración al final de la ventana) aparece también sin
+  entrenar: parte de la "explicación" la impone la arquitectura y la entrada (IG = entrada × gradiente), no lo
+  aprendido. Hay que leer la fig. 33 con esa reserva.
+- Atribución por señal (fig. 34), CNN-B (IG) frente a LightGBM-B (SHAP agrupado por señal): coinciden en MAP/PAS
+  (~0,22–0,27), pero la CNN reparte más hacia FC (0,17 frente a 0,07) y SpO₂ (0,12 frente a 0,02), y menos a la PAD
+  (0,20 frente a 0,42). Dos modelos con el mismo AUROC (0,619 frente a 0,655, IC solapados) atribuyen de forma
+  distinta: otra cara del efecto Rashomon/infraespecificación.
+
+**Decisiones / lectura para el informe:**
+1. Más potencia de modelo no compensa la falta de información: en la zona gris todas las familias (lineal, árboles,
+   MLP, CNN, GRU) se quedan en 0,62–0,66, con diferencias no significativas. El techo lo marca el problema (sin
+   datos de intervenciones, solo numéricas a 2 s), no el modelo.
+2. El modelo a desplegar sería el general (N): AUROC 0,85 global, 0,71–0,72 en la zona gris natural, pero ~19
+   falsas alarmas/h. Un AUROC global de 0,85 esconde que el rendimiento donde importa es mucho menor; por eso hay que
+   reportar siempre por estratos.
+3. LightGBM sigue siendo el modelo principal para la XAI: rinde igual que las redes y permite TreeSHAP exacto.

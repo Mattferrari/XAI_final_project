@@ -110,3 +110,23 @@ def test_features_do_not_use_future():
     d2 = tda.summarize(tda.diagrams(df2.MAP.to_numpy()[t - 300:t], 3, 5, 300, 1), 0.5)
     pd.testing.assert_frame_equal(f1, f2)
     assert np.allclose(d1, d2, equal_nan=True)
+
+
+# ----------------------------------------------------------------- extension: scenario N
+HAS_N = (PROC / "samples_N.parquet").exists()
+
+
+@pytest.mark.skipif(not HAS_N, reason="scenario N not built")
+def test_N_contains_A_and_B_with_same_split():
+    """A and B are subsets of N (same rows, same label, same split): N only adds the negatives that
+    A and B leave out, it never relabels a sample or moves a patient."""
+    N = pd.read_parquet(PROC / "samples_N.parquet")
+    for name in ["A", "B"]:
+        T = pd.read_parquet(PROC / f"samples_{name}.parquet")
+        m = T.merge(N, on=["caseid", "t_idx"], how="left", suffixes=("", "_N"), validate="one_to_one")
+        assert m.label_N.notna().all()
+        assert (m.label == m.label_N).all()
+        assert (m.split == m.split_N).all()
+        assert np.allclose(m.MAP_now, m.MAP_now_N)
+    assert N.MAP_now.min() >= 65
+    assert N.groupby("caseid").split.nunique().max() == 1
