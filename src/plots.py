@@ -58,20 +58,24 @@ def labeling_check_figure(cfg: dict, n_cases: int = 3):
             ax.axvspan(s * dt / 60, (e + 1) * dt / 60, color=RED, alpha=0.18, lw=0)
         ax.axhline(65, color=RED, lw=1, ls="--")
         ax.axhspan(65, 75, color=YELLOW, alpha=0.08, lw=0)
-        for d, mk, yoff, nm in [(A, "o", 0, "A"), (B, "s", 0, "B")]:
+        # A: small filled dots. B: large hollow squares drawn ON TOP, so that B samples stay visible even
+        # where they coincide with A samples (every B positive is also an A positive).
+        for d, nm in [(A, "A"), (B, "B")]:
             g = d[d.caseid == cid]
             for lab, col in [(1, RED), (0, BLUE)]:
                 gg = g[g.label == lab]
-                ax.scatter(gg.t_s / 60, gg.MAP_now, s=14 if nm == "A" else 22, marker=mk,
-                           facecolors=col if nm == "A" else "none", edgecolors=col, linewidths=1,
-                           alpha=0.8, zorder=3,
-                           label=f"{nm} {'positivo' if lab else 'negativo'}")
+                if nm == "A":
+                    ax.scatter(gg.t_s / 60, gg.MAP_now, s=12, marker="o", color=col, alpha=0.75, lw=0,
+                               zorder=3, label=f"A {'positivo' if lab else 'negativo'} (punto)")
+                else:
+                    ax.scatter(gg.t_s / 60, gg.MAP_now, s=38, marker="s", facecolors="none", edgecolors=col,
+                               linewidths=1.2, zorder=4, label=f"B {'positivo' if lab else 'negativo'} (cuadrado)")
         ax.set_title(f"Caso {cid}: MAP y muestras etiquetadas (franja amarilla = zona gris 65–75 mmHg; "
                      f"rojo = evento de hipotensión)")
         ax.set_ylabel("MAP (mmHg)")
         ax.set_ylim(30, 140)
     axes[-1].set_xlabel("Tiempo desde el inicio del registro (min)")
-    axes[0].legend(ncol=5, loc="upper right", fontsize=8)
+    axes[0].legend(ncol=5, loc="upper right", fontsize=7.5, framealpha=0.9, frameon=True)
     savefig(fig, "00_comprobacion_etiquetado", cfg)
 
 

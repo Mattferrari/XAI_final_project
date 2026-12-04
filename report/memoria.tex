@@ -1,0 +1,507 @@
+% Memoria del proyecto final de XAI. Compilar con pdflatex (dos pasadas) o subir la carpeta report/ a Overleaf.
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{figuras/}}
+\setlist{nosep,leftmargin=*}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\newcommand{\mapnow}{\texttt{MAP\_now}}
+\newcommand{\spo}{SpO\textsubscript{2}}
+
+\title{\vspace{-1.2cm}\textbf{Predicción explicable de hipotensión intraoperatoria:\\ ¿anticipa el modelo o solo lee la tensión actual?}}
+\author{[Nombre y apellidos]\\[2pt]
+\small Explicabilidad y Ética Social (XAI) · Máster en Inteligencia Artificial, ICAI · Curso 2026-27\\
+\small Repositorio: \url{https://github.com/Mattferrari/XAI_final_project}}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-0.8cm}
+
+% ============================================================================
+\section{Introducción}
+
+\textbf{Problema.} La hipotensión intraoperatoria (presión arterial media, MAP, por debajo de 65\,mmHg) se asocia a
+lesión renal aguda, daño miocárdico y mayor mortalidad postoperatoria (ver glosario, Anexo~\ref{sec:glosario}). El
+objetivo es \textbf{predecir con 5 minutos de antelación} si va a empezar un episodio de hipotensión, definido como
+MAP $<$ 65\,mmHg mantenida al menos 60\,s. Solo se usan las constantes numéricas del monitor de los 10 minutos
+anteriores. Es una clasificación binaria sobre ventanas de series temporales.
+
+\textbf{Motivación.} Los modelos publicados sobre este problema, incluido el índice comercial HPI, reportan AUROC muy
+altos. Sin embargo, Enevoldsen y Vistisen~\cite{enevoldsen} mostraron que gran parte de ese rendimiento viene de un
+\textbf{sesgo de selección de los negativos}: si los ejemplos ``sin hipotensión'' se toman de periodos con tensión
+alta, basta con leer la MAP actual para separar las clases. Mulder et al.~\cite{mulder} encontraron que el HPI rinde
+casi igual que un simple umbral de MAP de 72--73\,mmHg. La pregunta del proyecto es, por tanto, una pregunta de
+explicabilidad:
+\begin{itemize}
+\item ¿El modelo \textbf{anticipa} la hipotensión a partir de tendencias o solo \textbf{lee la MAP actual}?
+\item ¿Qué cambia en lo que aprende el modelo cuando se corrige el sesgo?
+\item ¿Aportan algo las features topológicas (TDA) una vez eliminado el atajo?
+\end{itemize}
+
+\textbf{Stakeholder.} El anestesista, que durante toda la intervención ajusta la profundidad anestésica, los fluidos y
+los vasopresores. Una alarma solo le es útil si llega antes de lo que ya ve en la pantalla y si puede entender por qué
+salta. Si el modelo no hace más que repetir la MAP actual, no aporta información y genera alarmas que acaban
+ignorándose. La explicabilidad sirve aquí para validar que el modelo aporta información nueva y para que el clínico
+pueda contrastar cada aviso.
+
+% ============================================================================
+\section{Datos y métodos}
+
+\subsection{Datos}
+\textbf{VitalDB}~\cite{vitaldb} es una base de datos pública de 6.388 cirugías no cardiacas del Seoul National
+University Hospital, accesible con la librería \texttt{vitaldb}. Se usaron cinco pistas numéricas del monitor
+Solar8000 remuestreadas a 2\,s: MAP, presión sistólica (PAS) y diastólica (PAD) invasivas, frecuencia cardíaca (FC) y
+\spo. Se seleccionaron 800 casos con vía arterial (al menos 60\,min de MAP válida). Tras la limpieza aportaron muestras
+793, con unas 2.900\,h de monitorización.
+
+\textbf{Preprocesado.} La limpieza de artefactos es causal, es decir, sin usar datos futuros. Se eliminan los valores
+fuera de rango fisiológico, la presión de pulso $<$ 5\,mmHg (que indica lavado o amortiguación de la vía) y los picos
+bruscos. Los huecos de hasta 10\,s se interpolan y se descartan las ventanas con más de un 20\,\% de datos ausentes.
+
+\textbf{Muestras y etiquetas.} Cada 30\,s se define un instante $t$ con la ventana de observación de los 10\,min
+anteriores, de la que salen todas las features. La muestra es positiva si un evento empieza en $(t, t+5\,\text{min}]$.
+Se excluyen las muestras cuya ventana ya contiene un evento, las que caen en los 15\,min posteriores a un evento y las
+que tienen la MAP del último minuto (\mapnow) $<$ 65. El split de train, validación y test (70/15/15) se hace
+\textbf{por paciente} con semilla fija, y es el mismo en todos los experimentos.
+
+\textbf{Escenarios.} Los mismos datos brutos dan lugar a tres conjuntos que solo difieren en la regla de selección
+(Tabla~\ref{tab:escenarios}). En A, una muestra con \mapnow\ $\leq$ 75 que no va seguida de un evento queda excluida;
+por tanto, toda muestra de A con \mapnow\ $\leq$ 75 es positiva, y ese es el atajo. Los test de A y B se submuestrean
+a una prevalencia del 20\,\% para que los AUPRC sean comparables (las falsas alarmas por hora se calculan con la
+prevalencia natural). El test B tiene 3.780 muestras (756 positivas) de 112 pacientes. Un test automático comprueba
+que A y B son subconjuntos exactos de N.
+
+\begin{table}[H]
+\centering\small
+\caption{Escenarios de etiquetado construidos a partir de los mismos datos.}
+\label{tab:escenarios}
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+Escenario & Muestras incluidas & Papel \\
+\midrule
+A · ``fácil'' & Todos los positivos; negativos con \mapnow\ $>$ 75 que no bajan de 75 en el horizonte & Reproduce el diseño sesgado de la literatura \\
+B · ``zona gris'' & Positivos y negativos con 65 $\leq$ \mapnow\ $\leq$ 75, emparejados 4:1 por bins de 1\,mmHg de \mapnow & Corrige el sesgo: la MAP actual ya no separa las clases \\
+N · natural & Todas las muestras válidas, sin seleccionar negativos (prevalencia 3,4\,\% en test) & El modelo que se desplegaría \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Features y modelos}
+\textbf{Features clásicas (34)}, sobre la ventana de 10\,min: nivel, mínimo, máximo, variabilidad y rango de la MAP;
+media, desviación típica y pendientes (regresión lineal) a 2, 5 y 10\,min de MAP, PAS, PAD, FC y \spo; presión de
+pulso; índice de shock (FC/PAS); y fracción del tiempo con MAP $<$ 70.
+
+\textbf{Features topológicas (10)}, para la MAP y la FC por separado: se normaliza la serie, se construye un embedding
+de Takens ($d = 3$, $\tau = 10$\,s), se calcula la homología persistente de Vietoris--Rips con
+\texttt{ripser}~\cite{ripser} y se resumen los diagramas H0/H1 (barra más larga, persistencia total, número de barras
+largas y entropías). La hipótesis fisiológica es que la desorganización de las oscilaciones lentas de la tensión
+(ondas de Mayer, $\sim$0,1\,Hz) podría preceder a la caída.
+
+\textbf{Modelos.}
+\begin{enumerate}
+\item \textbf{Umbral sobre \mapnow} (score $= -$\mapnow). Baseline obligatorio y equivalente práctico del
+HPI~\cite{mulder}.
+\item \textbf{Regresión logística L2.} Modelo transparente.
+\item \textbf{LightGBM.} Modelo principal: rinde bien en datos tabulares y permite TreeSHAP exacto.
+\item \textbf{LightGBM + TDA.} Ablación para medir el aporte de la topología.
+\item \textbf{Redes neuronales} (extensión): una MLP sobre las features, y una CNN 1D residual y una GRU bidireccional
+sobre la señal cruda de 10\,min (5 señales $\times$ 300 puntos).
+\end{enumerate}
+
+\textbf{Protocolo de entrenamiento.} LightGBM se ajusta con una búsqueda aleatoria de 30 configuraciones con early
+stopping en validación. La primera elección sobreajustaba mucho en B (AUROC 0,889 en train frente a 0,671 en
+validación), por lo que la regla final elige, entre las configuraciones a menos de 0,005 de la mejor AUROC de
+validación, la de \textbf{menor diferencia entre train y validación}. El modelo final es un ensemble de 5 semillas. Las
+redes usan early stopping por AUROC de validación, 3 capacidades por arquitectura y un ensemble de 3 semillas. El test
+solo se usa al final.
+
+\subsection{Métricas}
+Para comparar modelos se usan AUROC y AUPRC (esta última siempre junto a la prevalencia), y para la calibración, Brier
+y curva de fiabilidad. El \textbf{punto de operación} se elige en validación para una sensibilidad $\approx$ 0,80; en
+test se reportan sensibilidad, VPP, F1, F2 y \textbf{falsas alarmas por hora de monitorización}. Los intervalos de
+confianza al 95\,\% se obtienen por \textbf{bootstrap a nivel de paciente} (1.000 réplicas), y las comparaciones entre
+modelos usan diferencias emparejadas.
+
+\subsection{Técnicas de explicabilidad (Opción A)}
+
+\begin{table}[H]
+\centering\small
+\caption{Técnicas de XAI utilizadas y su justificación.}
+\label{tab:xai}
+\begin{tabularx}{\textwidth}{@{}l p{4.6cm} X@{}}
+\toprule
+Tipo & Técnica & Justificación \\
+\midrule
+Global & TreeSHAP~\cite{shap}: importancia, beeswarm, dependencia & Exacto y rápido en árboles. Permite comparar qué usa el modelo A frente al B. \\
+Global & ALE 1D~\cite{ale} (implementación propia) frente a PDP & Las presiones están muy correlacionadas. El PDP evalúa combinaciones imposibles; el ALE usa diferencias locales dentro de la distribución. \\
+Global & Permutation importance (caída de AUROC en validación) & Método independiente de SHAP, para contrastar. \\
+Local & Waterfall de SHAP + serie temporal & Tres casos del test B: acierto, falsa alarma y evento no detectado. \\
+Local/temporal & Integrated Gradients~\cite{ig} (implementación propia) & Atribución por señal e instante para la CNN sobre la señal cruda. \\
+Evaluación & Aleatorización de etiquetas y de pesos~\cite{adebayo}; ROAR~\cite{roar}; estabilidad entre semillas; acuerdo SHAP--permutación & Comprobar si las explicaciones son fieles y estables. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+\section{Resultados}
+
+\subsection{Rendimiento predictivo}
+
+\begin{table}[H]
+\centering\small
+\caption{Rendimiento en test. IC 95\,\% por bootstrap a nivel de paciente. FA/h = falsas alarmas por hora.}
+\label{tab:metricas}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Entrena $\rightarrow$ Evalúa & Modelo & AUROC [IC 95\,\%] & AUPRC (prev. 0,20) & Sens / VPP & FA/h \\
+\midrule
+--- $\rightarrow$ A & Umbral MAP & 0,921 [0,885--0,948] & 0,877 & 0,79 / 0,79 & 2,5 \\
+A $\rightarrow$ A & Reg. logística & 0,941 & 0,889 & 0,77 / 0,88 & 1,3 \\
+A $\rightarrow$ A & LightGBM & 0,961 [0,946--0,974] & 0,921 & 0,79 / 0,93 & 0,7 \\
+\midrule
+--- $\rightarrow$ B & Umbral MAP & 0,503 [0,467--0,542] & 0,201 & 0,73 / 0,20 & 11,3 \\
+A $\rightarrow$ B & LightGBM (umbral de A) & 0,628 [0,594--0,661] & 0,295 & 1,00 / 0,20 & 15,6 \\
+B $\rightarrow$ B & Reg. logística & 0,628 [0,574--0,680] & 0,311 & 0,81 / 0,23 & 10,6 \\
+B $\rightarrow$ B & LightGBM & 0,655 [0,609--0,697] & 0,327 & 0,85 / 0,24 & 10,7 \\
+B $\rightarrow$ B & LightGBM + TDA & 0,661 [0,613--0,706] & 0,331 & 0,84 / 0,24 & 10,5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Escenario A: el ``0,96 de paper'' es casi todo atajo.} El simple umbral de MAP ya alcanza 0,92.
+\item \textbf{Escenario B:} el umbral cae al azar (0,50) y el mejor modelo llega a 0,655. Hay señal anticipatoria real
+pero modesta, con $\sim$10 falsas alarmas por hora.
+\item \textbf{Modelo A llevado a B:} con su umbral original avisa en el \textbf{100\,\%} de los casos (VPP 0,20, Brier
+0,763).
+\item \textbf{TDA:} no aporta de forma significativa. La diferencia emparejada es +0,006 [$-$0,002; 0,014].
+\item \textbf{Sobreajuste} (AUROC train/validación): A 0,968/0,963 y B 0,766/0,669. El de B es moderado y es el menor
+entre las configuraciones con rendimiento equivalente; con más capacidad la diferencia llegaba a 0,25 sin mejorar la
+validación.
+\end{itemize}
+
+\subsection{Explicaciones globales: qué mira cada modelo}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{11_shap_ranking_A_vs_B.pdf}
+\caption{Cuota de la importancia SHAP (|SHAP| medio) del modelo A en test A, del modelo A aplicado a la zona gris y
+del modelo B. Es la figura central del proyecto.}
+\label{fig:shap}
+\end{figure}
+
+El \textbf{modelo A} atribuye el \textbf{38\,\%} de su |SHAP| medio a \mapnow, y el \textbf{69\,\%} cuando se aplica a
+muestras de la zona gris: es un umbral de MAP sofisticado (Figura~\ref{fig:shap}). El \textbf{modelo B} apenas usa
+\mapnow\ (\textbf{0,5\,\%}) y se apoya en \textbf{tendencias a corto plazo}: pendiente de la PAD a 2\,min (24\,\%), MAP
+mínima de la ventana (13\,\%), pendiente de la PAS a 2\,min (13\,\%) y presión de pulso media (12\,\%). Al corregir el
+sesgo, el modelo pasa de leer el \emph{nivel} a leer la \emph{tendencia}.
+
+El ALE del modelo B confirma efectos plausibles (Figura~\ref{fig:ale}): a lo largo del rango de la pendiente de la PAD,
+el riesgo estimado varía $\sim$12,5 puntos porcentuales, y la MAP mínima muestra un salto de $\sim$2,7\,pp justo en
+65\,mmHg, coherente con la definición del evento. La permutation importance coincide con SHAP en las primeras
+posiciones (Spearman 0,61--0,66, top-5 compartido al 60--80\,\%).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{13_ale_vs_pdp.pdf}
+\caption{ALE (implementación propia) frente a PDP para las principales features de los modelos A y B.}
+\label{fig:ale}
+\end{figure}
+
+\subsection{Explicaciones locales}
+Se eligieron tres casos del test B con la puntuación mediana de cada tipo (umbral 0,141; Figura~\ref{fig:local}):
+\begin{itemize}
+\item \textbf{Acierto anticipado} (caso 5100, $p$ = 0,25): lo explica sobre todo una MAP mínima de 49\,mmHg en la
+ventana, que probablemente es un artefacto. Es un acierto por un motivo dudoso.
+\item \textbf{Falsa alarma} (caso 1752, $p$ = 0,22): la PAD venía cayendo. Es plausible que una intervención
+(vasopresor o fluidos), que no está en los datos, evitara el evento.
+\item \textbf{Hipotensión no detectada} (caso 2331, $p$ = 0,13): no había ningún precursor visible en la ventana.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{15_casos_locales_B.pdf}
+\caption{Casos locales del test B: ventana de 10\,min, los 5\,min siguientes y waterfall de SHAP.}
+\label{fig:local}
+\end{figure}
+
+\subsection{Extensión: un modelo para todos los pacientes y modelos más potentes}
+A y B son diseños experimentales. El modelo desplegable se entrena con \textbf{todas} las muestras (escenario N).
+Además, se compararon redes neuronales (Tabla~\ref{tab:ext} y Figura~\ref{fig:ext}).
+
+\begin{table}[H]
+\centering\small
+\caption{AUROC en test de los modelos de la extensión, por conjunto de evaluación.}
+\label{tab:ext}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Modelo & Test B & Test N & N, zona gris & N, MAP $>$ 75 \\
+\midrule
+Umbral MAP & 0,503 & 0,803 & 0,656 & 0,676 \\
+B · LightGBM & 0,655 & 0,711 & 0,666 & 0,714 \\
+B · GRU (señal cruda) & 0,653 & 0,554 & 0,675 & 0,595 \\
+N · LightGBM & 0,621 & 0,853 & 0,714 & 0,806 \\
+N · CNN (señal cruda) & 0,635 & 0,848 & 0,722 & 0,782 \\
+N · GRU (señal cruda) & 0,639 & 0,858 & 0,724 & 0,813 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{31_zona_gris_todos_los_modelos.pdf}
+\caption{AUROC (IC 95\,\%) en la zona gris de todos los modelos y escenarios de entrenamiento.}
+\label{fig:ext}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Las redes no mejoran a LightGBM.} En la zona gris la diferencia GRU $-$ LightGBM es $-$0,002
+[$-$0,026; 0,020]; en la población natural, +0,004 [$-$0,005; 0,014]. La GRU tenía 0,70 en validación, pero en test
+queda igual que LightGBM: es el optimismo de seleccionar en validación.
+\item \textbf{El modelo general N} obtiene 0,85 en la población natural. En la zona gris natural gana al especialista
+B (+0,049 [0,022; 0,076]), porque ahí el nivel de MAP sí es informativo; en la zona gris emparejada pierde algo
+($-$0,034 [$-$0,058; $-$0,008]). En su punto de operación da \textbf{$\sim$19 falsas alarmas por hora} y un VPP
+$\approx$ 0,11.
+\item \textbf{Los especialistas fallan fuera de su dominio:} la CNN entrenada en B obtiene 0,27 en el test A. Nunca
+vio MAP $>$ 75.
+\item \textbf{SHAP del modelo N por franjas:} en la zona gris la MAP actual pesa un 29\,\% del |SHAP|, frente a un
+16\,\% con MAP $>$ 75.
+\end{itemize}
+
+% ============================================================================
+\section{Acciones e insights}
+
+\textbf{Detección de un atajo y corrección del modelo (mejora del modelo).} SHAP reveló que el modelo A era un umbral
+de MAP encubierto, consecuencia del diseño de los datos (un caso de correlación espuria). La acción fue reentrenar con
+negativos de la zona gris, y el antes y el después en los casos difíciles (test B) lo confirma: la alarma universal
+desaparece (la sensibilidad pasa de 1,00 a 0,85 y el VPP de 0,20 a 0,24), la calibración mejora (el Brier baja de
+0,763 a 0,152), la AUROC sube de 0,628 a 0,655 y la explicación cambia de ``nivel actual'' a ``tendencia''.
+
+\textbf{Eliminación de features redundantes.} Con el ranking SHAP calculado en \textbf{validación} se reentrenó el
+modelo B con las top-$k$ features (Figura~\ref{fig:pars}). Con \textbf{5 features} (pendiente de la PAD a 2 y 5\,min,
+MAP mínima, pendiente de la PAS a 2\,min y presión de pulso) se obtiene una AUROC de 0,653, frente a 0,656 con las 34.
+El modelo es igual de bueno, mucho más fácil de auditar y sus entradas son comprensibles para un anestesista.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\textwidth]{05_modelo_reducido_B.pdf}
+\caption{AUROC en test B del modelo reentrenado con las top-$k$ features según SHAP en validación.}
+\label{fig:pars}
+\end{figure}
+
+\textbf{Recomendaciones para el dominio.}
+\begin{enumerate}
+\item \textbf{Mirar la tendencia, no solo el nivel.} En pacientes entre 65 y 75\,mmHg, la pendiente de la PAD y de la
+PAS en los últimos 2 minutos es la señal más informativa. Un monitor que muestre esa tendencia aporta más que un índice
+que reproduce la MAP actual.
+\item \textbf{Los sistemas de alerta deben validarse en la zona gris y por estratos de MAP.} Un AUROC global de
+0,85--0,96 puede esconder un rendimiento de $\sim$0,65 justo en los casos donde el anestesista necesita ayuda.
+\item \textbf{Con este nivel de rendimiento} ($\sim$10--19 falsas alarmas por hora), el sistema solo es defendible
+como apoyo a la vigilancia y siempre acompañado de su explicación, nunca como alarma autónoma.
+\end{enumerate}
+
+% ============================================================================
+\section{Evaluación crítica de las explicaciones}
+
+\textbf{Sanity checks.} Al reentrenar con etiquetas permutadas, las explicaciones colapsan: la suma de |SHAP| baja de
+3,68 a 0,40 en A y de 0,98 a 0,27 en B, y el ranking pierde la correlación con el real (Spearman 0,20 y 0,06). SHAP
+pasa el test. En cambio, para Integrated Gradients, el mapa de atribución de la CNN entrenada se parece bastante al de
+la misma red con pesos aleatorios en uno de los casos (Spearman 0,60): parte de la estructura temporal del mapa la
+imponen la arquitectura y la entrada, no lo aprendido. Además, se observa un pico de atribución en el borde de la
+ventana que probablemente es un artefacto del padding.
+
+\textbf{Eliminación con reentrenamiento (ROAR).} En el modelo A, quitar \mapnow\ y reentrenar solo cuesta 0,007 de
+AUROC (0,961 $\rightarrow$ 0,954), porque otras features de nivel la sustituyen. En B, quitar las 10 features top baja
+la AUROC de 0,654 a 0,617, mientras que quitarlas al azar no cambia nada (Figura~\ref{fig:roar}). El ranking SHAP es
+informativo, pero hay mucha redundancia (19 pares de features con |Spearman| $>$ 0,8): una feature puede tener mucho
+SHAP sin ser necesaria.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{21_roar.pdf}
+\caption{ROAR: AUROC tras eliminar las top-$k$ features según SHAP y reentrenar, frente a eliminar $k$ features al azar.}
+\label{fig:roar}
+\end{figure}
+
+\textbf{Estabilidad y acuerdo.} El ranking global es estable entre semillas (Spearman 0,98 en A y 0,92 en B), pero las
+explicaciones \textbf{locales} lo son menos (mediana 0,83, percentil 10 0,72): el detalle de un waterfall depende de la
+semilla. SHAP y la permutación coinciden a medias (Spearman $\approx$ 0,6), porque permutar crea combinaciones fuera de
+la distribución en variables correlacionadas.
+
+\textbf{Infraespecificación~\cite{damour}.} Las 30 configuraciones de LightGBM probadas en A son indistinguibles en
+validación A (0,961--0,965), pero en validación B van de 0,485 a 0,637, sin correlación entre rankings (Spearman
+0,25). Con un protocolo de validación sesgado, la elección del modelo, y por tanto sus explicaciones, dependen de
+detalles arbitrarios. Además, la CNN y LightGBM entrenados en B rinden igual pero atribuyen distinto: la CNN reparte
+más peso hacia FC y \spo; LightGBM se concentra en la PAD.
+
+\textbf{Riesgos de malinterpretación por el stakeholder.}
+\begin{itemize}
+\item \textbf{SHAP no es causalidad.} ``La PAD cae, luego sube el riesgo'' es una asociación del modelo, no una
+indicación de qué tratar.
+\item \textbf{Intervenciones no observadas.} Parte de las falsas alarmas pueden ser hipotensiones evitadas por el
+anestesista, y algunas features pueden reflejar tratamientos en lugar de fisiología.
+\item \textbf{Escalas.} SHAP está en log-odds y ALE en probabilidad. Sin traducción, un clínico sobrestimará los
+efectos.
+\item \textbf{Artefactos.} El mejor acierto se apoya en un valor probablemente erróneo. Una explicación local debe
+mostrarse siempre junto a la señal cruda.
+\item \textbf{Variables correlacionadas.} SHAP reparte el mérito entre variables gemelas de forma algo arbitraria. La
+conclusión robusta es ``tendencias de presión a corto plazo'', no ``la PAD en concreto''.
+\end{itemize}
+
+% ============================================================================
+\section{Discusión, limitaciones y trabajo futuro}
+
+Sin XAI, el AUROC de 0,96 del diseño habitual se interpretaría como capacidad predictiva. Con XAI se ve que es un
+atajo, y que al corregirlo queda una señal anticipatoria real pero modesta. Además, \textbf{el techo lo pone la
+información, no el modelo}: lineal, árboles, MLP, CNN y GRU se quedan en 0,62--0,66 en la zona gris.
+
+\textbf{Limitaciones.} Un único hospital y solo cirugía no cardiaca; señales numéricas a 2\,s (no la onda arterial a
+500\,Hz); sin datos de fármacos ni de fluidos; y una definición de evento y un horizonte fijos. El resultado nulo de la
+TDA vale para esta configuración y no descarta que aporte con ondas de alta resolución.
+
+\textbf{Trabajo futuro.} Incorporar las intervenciones registradas en VitalDB (perfusiones), usar la onda arterial,
+barrer el horizonte de predicción (3--15\,min), generar explicaciones contrafactuales y validar externamente en otro
+hospital.
+
+\section{Reproducibilidad}
+El repositorio contiene el código (\texttt{src/}), una configuración única con semilla fija
+(\texttt{configs/default.yaml}), \texttt{requirements.txt} con las versiones fijadas, tests de cordura del etiquetado
+(sin fuga temporal, sin pacientes compartidos entre splits, emparejamiento correcto, A y B contenidos en N), el script
+\texttt{scripts/run\_all.py} que ejecuta todo el pipeline (\texttt{--all}, y \texttt{--ext} para la extensión), un
+notebook narrativo y una bitácora (\texttt{RESULTS.md}) con cada decisión. Todos los números de este informe salen de
+los archivos generados por el código.
+
+\textbf{Uso de IA generativa.} [Completar según la normativa de la asignatura.]
+
+% ============================================================================
+\begin{thebibliography}{99}
+\small
+\bibitem{adebayo} Adebayo, J. et al. (2018). Sanity checks for saliency maps. \emph{NeurIPS}.
+\bibitem{ale} Apley, D. y Zhu, J. (2020). Visualizing the effects of predictor variables in black box supervised
+learning models. \emph{JRSS-B}.
+\bibitem{damour} D'Amour, A. et al. (2022). Underspecification presents challenges for credibility in modern machine
+learning. \emph{JMLR} 23(226).
+\bibitem{enevoldsen} Enevoldsen, J. y Vistisen, S. T. (2022). Performance of the Hypotension Prediction Index may be
+overestimated due to selection bias. \emph{Anesthesiology} 137:283--289.
+\bibitem{roar} Hooker, S. et al. (2019). A benchmark for interpretability methods in deep neural networks.
+\emph{NeurIPS}.
+\bibitem{vitaldb} Lee, H. y Jung, C. (2022). VitalDB, a high-fidelity multi-parameter vital signs database in
+surgical patients. \emph{Scientific Data}.
+\bibitem{shap} Lundberg, S. y Lee, S.-I. (2017). A unified approach to interpreting model predictions.
+\emph{NeurIPS}.
+\bibitem{mulder} Mulder, M. P. et al. Hypotension Prediction Index is equally effective in predicting intraoperative
+hypotension as a mean arterial pressure threshold. [Completar revista y año.]
+\bibitem{ig} Sundararajan, M., Taly, A. y Yan, Q. (2017). Axiomatic attribution for deep networks. \emph{ICML}.
+\bibitem{ripser} Tralie, C., Saul, N. y Bar-On, R. (2018). Ripser.py: A lean persistent homology library for Python.
+\emph{JOSS}.
+\end{thebibliography}
+
+% ============================================================================
+\clearpage
+\appendix
+\section{Glosario técnico de términos médicos}
+\label{sec:glosario}
+
+\begin{description}[style=nextline,leftmargin=0pt,itemsep=2pt]
+\item[Anestesista (anestesiólogo)] Médico responsable de la anestesia y de mantener estables las funciones vitales del
+paciente durante la cirugía. Es el usuario final de un sistema de alerta de hipotensión.
+
+\item[Artefacto] Valor registrado por el monitor que no refleja la fisiología del paciente: lavado de la vía,
+movimiento, desconexión del transductor o ruido eléctrico. Se eliminan en el preprocesado.
+
+\item[Barorreflejo] Mecanismo reflejo del sistema nervioso autónomo que detecta cambios de presión en las arterias
+(seno carotídeo y arco aórtico) y ajusta la frecuencia cardíaca y el tono vascular para mantener la presión estable.
+
+\item[Catéter arterial (vía arterial, presión invasiva)] Cánula introducida en una arteria, normalmente la radial,
+conectada a un transductor. Mide la presión latido a latido, con más precisión que el manguito (presión no invasiva).
+Es la fuente de MAP, PAS y PAD de este proyecto.
+
+\item[Cirugía no cardiaca] Cualquier intervención quirúrgica que no se realiza sobre el corazón. VitalDB solo contiene
+este tipo de cirugías.
+
+\item[Daño miocárdico] Lesión del músculo cardíaco, detectable por la elevación de troponina en sangre. La hipotensión
+intraoperatoria es un factor de riesgo de daño miocárdico tras cirugía no cardiaca.
+
+\item[Fluidoterapia] Administración intravenosa de líquidos (cristaloides o coloides) para aumentar el volumen
+circulante y, con él, la presión arterial.
+
+\item[Frecuencia cardíaca (FC)] Número de latidos del corazón por minuto (lpm). Suele aumentar para compensar una caída
+de presión.
+
+\item[Hipotensión intraoperatoria] Presión arterial anormalmente baja durante una cirugía. En este proyecto: MAP
+$<$ 65\,mmHg durante al menos 60\,s seguidos. Se asocia a lesión renal aguda, daño miocárdico y mayor mortalidad.
+
+\item[Hipovolemia] Disminución del volumen de sangre circulante (por hemorragia, deshidratación o redistribución). Una
+de las causas típicas de hipotensión.
+
+\item[HPI (Hypotension Prediction Index)] Índice comercial que estima, a partir de la onda de presión arterial, la
+probabilidad de hipotensión en los minutos siguientes. Su rendimiento publicado está en debate por el sesgo de
+selección~\cite{enevoldsen,mulder}.
+
+\item[Índice de shock] Cociente FC / PAS. Valores altos (por encima de $\sim$0,9) sugieren inestabilidad
+hemodinámica: el corazón late rápido para compensar una presión baja.
+
+\item[Lavado de la vía (flush) y amortiguación (damping)] Situaciones técnicas del catéter arterial que distorsionan
+la medida. En el lavado se inyecta suero y la presión se dispara; en la amortiguación (burbujas, coágulos, acodamiento)
+la onda se aplana y la presión de pulso se vuelve anormalmente pequeña. Por eso se descartan presiones de pulso
+$<$ 5\,mmHg.
+
+\item[Lesión renal aguda] Pérdida brusca de la función de los riñones. Son muy sensibles a la falta de presión de
+perfusión, y la hipotensión intraoperatoria es uno de sus factores de riesgo.
+
+\item[mmHg] Milímetros de mercurio, la unidad habitual de la presión arterial.
+
+\item[Ondas de Mayer] Oscilaciones lentas y espontáneas de la presión arterial, con una frecuencia de unos 0,1\,Hz (un
+ciclo cada $\sim$10\,s), ligadas al control simpático del tono vascular. En este proyecto son la hipótesis fisiológica
+detrás de las features topológicas.
+
+\item[Presión arterial diastólica (PAD)] Presión mínima en las arterias, durante la relajación del corazón
+(diástole). Depende sobre todo del tono de los vasos (resistencia vascular).
+
+\item[Presión arterial media (MAP o PAM)] Presión media en las arterias a lo largo de un ciclo cardíaco;
+aproximadamente PAD + (PAS $-$ PAD)/3. Es la presión que perfunde los órganos y la variable que define la hipotensión.
+
+\item[Presión arterial sistólica (PAS)] Presión máxima en las arterias, durante la contracción del corazón (sístole).
+
+\item[Presión de pulso] Diferencia PAS $-$ PAD. Está relacionada con el volumen de sangre que expulsa el corazón en
+cada latido; su descenso puede indicar hipovolemia.
+
+\item[Profundidad anestésica] Grado de depresión del sistema nervioso producido por los anestésicos. Una anestesia más
+profunda suele bajar la presión arterial, por lo que reducirla es una de las primeras medidas ante una hipotensión.
+
+\item[Pulsioximetría y \spo] Medida no invasiva, con un sensor de luz en el dedo, de la saturación de oxígeno de la
+hemoglobina en sangre arterial (\%). Valores normales: 95--100\,\%.
+
+\item[Sistema nervioso autónomo (simpático)] Parte del sistema nervioso que regula funciones involuntarias. La rama
+simpática contrae los vasos y acelera el corazón para mantener la presión.
+
+\item[Solar8000] Monitor de constantes vitales (GE Healthcare) usado en los quirófanos de VitalDB. Sus pistas
+numéricas son los datos de este proyecto.
+
+\item[Vasopresores] Fármacos que contraen los vasos sanguíneos y suben la presión arterial: por ejemplo, fenilefrina o
+efedrina en bolo, o noradrenalina en perfusión continua. Son el tratamiento habitual de la hipotensión
+intraoperatoria; su administración no está en los datos usados.
+
+\item[Zona gris (en este proyecto)] Rango de MAP entre 65 y 75\,mmHg: el paciente aún no está hipotenso, pero está
+cerca del umbral. Es donde una alerta anticipada es más útil y donde la MAP actual por sí sola no distingue quién va a
+caer.
+\end{description}
+
+\end{document}

@@ -23,9 +23,13 @@ Este notebook **no reentrena nada**: importa el código de `src/` y carga los re
 - Split por paciente 70/15/15. Prevalencia del 20 % en val y test de ambos escenarios para que los AUPRC sean
   comparables (la natural se muestra abajo).
 %%
-**Comprobación visual del etiquetado** con 3 casos reales. Los positivos (rojo) se concentran justo antes de cada
-evento (franjas rojas). Los negativos de B (cuadrados) están en la zona gris. No hay muestras dentro de un evento ni en
-los 15 min posteriores.
+**Comprobación visual del etiquetado** con 3 casos reales. La línea gris es la MAP limpia; las **franjas rojas
+verticales** son los eventos de hipotensión, y la **franja amarilla horizontal** es la zona gris (65–75 mmHg). Cada
+muestra se dibuja en su instante t a la altura de su MAP_now: **puntos rellenos = escenario A**, **cuadrados huecos =
+escenario B**; rojo = positivo, azul = negativo. Los positivos se concentran justo antes de cada evento. Todos los
+cuadrados están dentro de la franja amarilla, y cada cuadrado rojo coincide con un punto rojo, porque los positivos de B
+son también positivos de A. Los negativos de A (puntos azules) están siempre por encima de 75, y los de B (cuadrados
+azules), dentro de la zona gris. No hay muestras dentro de un evento ni en los 15 min posteriores.
 %%
 **Por qué A es "fácil".** Ser positivo no depende de MAP_now: exige que empiece un evento (MAP < 65 durante ≥ 60 s)
 en los 5 min siguientes. Pero en A los negativos solo se aceptan con MAP > 75, así que una muestra con MAP_now ≤ 75 que
