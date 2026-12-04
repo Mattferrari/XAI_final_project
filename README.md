@@ -71,7 +71,7 @@ per case in `data/raw/` and can be resumed. Approximate times on a 20-core lapto
 10 min.
 
 The notebook [notebooks/01_xai_project.ipynb](notebooks/01_xai_project.ipynb) walks through the whole narrative
-(data → models → XAI → actions → critique) loading the cached results.
+(data → models → XAI → actions → critique) loading the cached results. The written report is [XAI_final_project.pdf](XAI_final_project.pdf).
 
 ## Structure
 
