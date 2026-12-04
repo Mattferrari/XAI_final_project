@@ -1,222 +1,217 @@
-# Predicción explicable de hipotensión intraoperatoria (VitalDB)
+# Explainable prediction of intraoperative hypotension (VitalDB)
 
-**Pregunta.** Se predice con 5 min de antelación la hipotensión intraoperatoria (MAP < 65 mmHg durante ≥ 60 s) a
-partir de las constantes numéricas del monitor, y se usa XAI para responder: *¿el modelo anticipa la hipotensión o
-solo lee la MAP actual?* y *¿aportan algo las features topológicas (TDA) una vez eliminado el sesgo de selección de
-los negativos?*
+**Question.** We predict intraoperative hypotension (MAP < 65 mmHg for ≥ 60 s) 5 min ahead from the numeric monitor
+signals, and use XAI to answer: *does the model anticipate hypotension or does it just read the current MAP?* and *do
+topological (TDA) features add anything once the selection bias of the negatives is removed?*
 
-**Destinatario:** el anestesista. Una alarma que solo repite "la MAP ya está baja" no le aporta nada.
+**Stakeholder:** the anesthesiologist. An alarm that only repeats "the MAP is already low" adds nothing for them.
 
-Este notebook **no reentrena nada**: importa el código de `src/` y carga los resultados que genera
-`python scripts/run_all.py --all`. Recorre la narrativa datos → modelos → XAI → acciones → crítica.
+This notebook **does not retrain anything**: it imports the code from `src/` and loads the results produced by
+`python scripts/run_all.py --all`. It follows the narrative data → models → XAI → actions → critique.
 %%
-## 1. Datos y diseño experimental
+## 1. Data and experimental design
 
-- 800 cirugías de VitalDB con vía arterial y al menos 60 min de MAP válida. Señales MAP, PAS, PAD, FC y SpO₂ a 2 s,
-  con limpieza de artefactos (`src/preprocess.py`).
-- Una muestra cada 30 s, con ventana de observación de 10 min antes de *t* (de ahí salen todas las features) y
-  etiqueta = "empieza un evento en (t, t + 5 min]". Se excluyen los momentos ya hipotensos o en recuperación
-  (15 min después de un evento).
-- **Escenario A** (como en la literatura): negativos con MAP_now > 75 y MAP > 75 durante todo el horizonte.
-- **Escenario B** (corregido): todas las muestras en la zona gris 65 ≤ MAP_now ≤ 75, con la **MAP_now emparejada**
-  entre clases por bins de 1 mmHg.
-- Split por paciente 70/15/15. Prevalencia del 20 % en val y test de ambos escenarios para que los AUPRC sean
-  comparables (la natural se muestra abajo).
+- 800 VitalDB surgeries with an arterial line and at least 60 min of valid MAP. MAP, SBP, DBP, HR and SpO₂ signals at
+  2 s, with artifact cleaning (`src/preprocess.py`).
+- One sample every 30 s, with a 10-min observation window before *t* (all features come from it) and
+  label = "an event starts in (t, t + 5 min]". Moments that are already hypotensive or in recovery (15 min after an
+  event) are excluded.
+- **Scenario A** (as in the literature): negatives with MAP_now > 75 and MAP > 75 over the whole horizon.
+- **Scenario B** (corrected): all samples in the gray zone 65 ≤ MAP_now ≤ 75, with **MAP_now matched** between
+  classes in 1-mmHg bins.
+- Patient-level split 70/15/15. 20 % prevalence in val and test of both scenarios so that AUPRC values are comparable
+  (the natural prevalence is shown below).
 %%
-**Comprobación visual del etiquetado** con 3 casos reales. La línea gris es la MAP limpia; las **franjas rojas
-verticales** son los eventos de hipotensión, y la **franja amarilla horizontal** es la zona gris (65–75 mmHg). Cada
-muestra se dibuja en su instante t a la altura de su MAP_now: **puntos rellenos = escenario A**, **cuadrados huecos =
-escenario B**; rojo = positivo, azul = negativo. Los positivos se concentran justo antes de cada evento. Todos los
-cuadrados están dentro de la franja amarilla, y cada cuadrado rojo coincide con un punto rojo, porque los positivos de B
-son también positivos de A. Los negativos de A (puntos azules) están siempre por encima de 75, y los de B (cuadrados
-azules), dentro de la zona gris. No hay muestras dentro de un evento ni en los 15 min posteriores.
+**Visual check of the labeling** on 3 real cases. The gray line is the cleaned MAP; the **vertical red bands** are
+hypotension events, and the **horizontal yellow band** is the gray zone (65–75 mmHg). Each sample is drawn at its
+time t at the height of its MAP_now: **filled dots = scenario A**, **hollow squares = scenario B**; red = positive,
+blue = negative. Positives cluster just before each event. All squares lie inside the yellow band, and every red square
+coincides with a red dot, because B positives are also A positives. A negatives (blue dots) are always above 75, and B
+negatives (blue squares) are inside the gray zone. There are no samples inside an event or in the 15 min after it.
 %%
-**Por qué A es "fácil".** Ser positivo no depende de MAP_now: exige que empiece un evento (MAP < 65 durante ≥ 60 s)
-en los 5 min siguientes. Pero en A los negativos solo se aceptan con MAP > 75, así que una muestra con MAP_now ≤ 75 que
-*no* va seguida de un evento se excluye del conjunto. Resultado: en A, toda muestra que queda con MAP_now ≤ 75 es
-positiva, y basta con leer la MAP actual para acertar. En B, el emparejamiento deja exactamente 4 negativos por positivo en
-cada bin de MAP_now y las medias coinciden, así que la MAP actual ya no puede separar las clases.
+**Why A is "easy".** Being positive does not depend on MAP_now: it requires an event (MAP < 65 for ≥ 60 s) to start
+in the next 5 min. But in A negatives are only accepted with MAP > 75, so a sample with MAP_now ≤ 75 that is *not*
+followed by an event is excluded from the set. Result: in A, every remaining sample with MAP_now ≤ 75 is positive, and
+reading the current MAP is enough to be right. In B, matching leaves exactly 4 negatives per positive in each MAP_now
+bin and the means coincide, so the current MAP can no longer separate the classes.
 %%
-## 2. Modelos y evaluación
+## 2. Models and evaluation
 
-Hay cuatro modelos: el umbral de MAP (score = −MAP_now, equivalente en la práctica al HPI), la regresión logística
-L2, LightGBM y LightGBM + TDA. Los hiperparámetros se eligen en validación y LightGBM se entrena con 5 semillas. Los
-IC 95 % salen de un bootstrap **por paciente** de 1.000 réplicas. El umbral de alarma se elige en validación para
-una sensibilidad ≈ 0,80; *FA/h* son las falsas alarmas por hora monitorizada, contando cada evaluación de 30 s
-(cota superior, sin agrupar alarmas).
+There are four models: the MAP threshold (score = −MAP_now, in practice equivalent to HPI), L2 logistic regression,
+LightGBM and LightGBM + TDA. Hyperparameters are chosen on validation and LightGBM is trained with 5 seeds. The 95 %
+CIs come from a **patient-level** bootstrap with 1,000 replicates. The alarm threshold is chosen on validation for a
+sensitivity ≈ 0.80; *FA/h* are false alarms per monitored hour, counting each 30-s evaluation (upper bound, alarms
+are not grouped).
 %%
-**Lectura de la matriz:**
+**Reading the matrix:**
 
-1. **Resultado "de paper" (A→A):** LightGBM llega a AUROC ≈ 0,96, pero el *umbral de MAP actual* ya da ≈ 0,92. Casi
-   todo el rendimiento es la MAP actual.
-2. **En la zona gris (test B)** el umbral de MAP queda en 0,50 por construcción. El modelo entrenado como en la
-   literatura (A→B) cae a ≈ 0,63, y con el umbral elegido en A **dispara la alarma en el 100 % de las muestras**
-   (sensibilidad 1,00, VPP = prevalencia).
-3. **Entrenar con casos difíciles (B→B)** da ≈ 0,655 [0,61–0,70]. Hay señal real pero modesta, y unas 10 falsas
-   alarmas por hora de evaluación en zona gris.
-4. **La TDA no aporta:** B+TDA ≈ 0,661 frente a 0,655, con IC casi idénticos. Es un resultado nulo.
+1. **"Paper-style" result (A→A):** LightGBM reaches AUROC ≈ 0.96, but the *current-MAP threshold* already gives
+   ≈ 0.92. Almost all the performance is the current MAP.
+2. **In the gray zone (test B)** the MAP threshold stays at 0.50 by construction. The model trained as in the
+   literature (A→B) drops to ≈ 0.63, and with the threshold chosen on A it **raises the alarm on 100 % of the
+   samples** (sensitivity 1.00, PPV = prevalence).
+3. **Training on hard cases (B→B)** gives ≈ 0.655 [0.61–0.70]. There is a real but modest signal, and about 10 false
+   alarms per evaluated hour in the gray zone.
+4. **TDA adds nothing:** B+TDA ≈ 0.661 vs 0.655, with almost identical CIs. It is a null result.
 %%
-**Sobreajuste.** En la primera ejecución el LightGBM de B elegido solo por AUROC de validación tenía 0,889 en train
-frente a 0,671 en val. Ahora se elige, entre las configuraciones a ≤ 0,005 de la mejor AUROC de validación, la de
-menor diferencia train−val (ver `RESULTS.md`). El modelo A queda prácticamente sin diferencia. En B queda una de
-~0,10 con la AUROC de validación en su máximo; la logística, que no puede sobreajustar mucho, tiene una diferencia
-de ~0,03 y una val *menor*. La variación entre semillas es mínima (DE ≤ 0,004).
+**Overfitting.** In the first run, the B LightGBM chosen only by validation AUROC had 0.889 on train vs 0.671 on val.
+Now, among the configurations within 0.005 of the best validation AUROC, the one with the smallest train−val gap is
+chosen (see `RESULTS.md`). Model A has practically no gap. In B a gap of ~0.10 remains with the validation AUROC at
+its maximum; logistic regression, which cannot overfit much, has a gap of ~0.03 and a *lower* val. The variation
+across seeds is minimal (SD ≤ 0.004).
 %%
-**Calibración.** Los modelos de B están bien calibrados en B. El modelo A, aplicado a B, predice ~0,9–1,0 para
-*todas* las muestras (Brier ≈ 0,76): ha aprendido que "zona gris = hipotensión". En A, además, infraestima en test
-porque se entrenó con la prevalencia natural (~5 %) y se evalúa al 20 %.
+**Calibration.** The B models are well calibrated on B. Model A, applied to B, predicts ~0.9–1.0 for *all* samples
+(Brier ≈ 0.76): it has learned that "gray zone = hypotension". On A, it also underestimates on test because it was
+trained with the natural prevalence (~5 %) and is evaluated at 20 %.
 %%
-## 3. XAI global: ¿qué mira cada modelo?
+## 3. Global XAI: what does each model look at?
 
-**Figura central.** Es la proporción del |SHAP| medio que se lleva cada feature.
+**Central figure.** It shows the share of the mean |SHAP| taken by each feature.
 
-- **Modelo A:** la MAP actual se lleva el ~38 % (y la MAP mínima, la media y el % de tiempo < 70 añaden más nivel de
-  MAP). Aplicado a la zona gris, el **~69 %** de su explicación es la MAP actual, una variable que ahí no discrimina.
-  SHAP *explica por qué falla*.
-- **Modelo B:** la MAP actual baja al ~0,5 %. Dominan la **pendiente de la PAD en los últimos 2 min**, la MAP mínima
-  de la ventana, la pendiente de la PAS a 2 min y la presión de pulso media. El modelo pasa de leer el *nivel* a leer
-  la *tendencia*.
+- **Model A:** the current MAP takes ~38 % (and the minimum MAP, the mean and the % of time < 70 add more MAP
+  level). Applied to the gray zone, **~69 %** of its explanation is the current MAP, a variable that does not
+  discriminate there. SHAP *explains why it fails*.
+- **Model B:** the current MAP drops to ~0.5 %. The **DBP slope over the last 2 min**, the minimum MAP of the window,
+  the 2-min SBP slope and the mean pulse pressure dominate. The model moves from reading the *level* to reading the
+  *trend*.
 %%
-**Beeswarm y dependencia.** En el modelo A, la MAP actual tiene un bloque de valores SHAP de +6 a +8 log-odds para
-MAP ≤ 75: es el atajo, un escalón casi determinista. En B, los valores bajos (azul) de la pendiente de PAD a 2 min,
-es decir, una PAD que *cae*, empujan hacia la alarma. Una presión de pulso alta también empuja.
+**Beeswarm and dependence.** In model A, the current MAP has a block of SHAP values from +6 to +8 log-odds for
+MAP ≤ 75: this is the shortcut, an almost deterministic step. In B, low values (blue) of the 2-min DBP slope, i.e. a
+*falling* DBP, push towards the alarm. A high pulse pressure also pushes towards it.
 %%
-**ALE (implementación propia) frente a PDP.** Las presiones están muy correlacionadas, así que el PDP evalúa el modelo
-en combinaciones imposibles (por ejemplo, MAP_now = 90 con MAP_min = 60). ALE solo mueve cada muestra dentro de su
-bin. Para la MAP actual en el modelo A, el PDP sobreestima el escalón respecto al ALE. Para las pendientes del modelo
-B, las dos curvas casi coinciden.
+**ALE (own implementation) vs PDP.** Blood pressures are highly correlated, so PDP evaluates the model on impossible
+combinations (for example, MAP_now = 90 with MAP_min = 60). ALE only moves each sample within its bin. For the current
+MAP in model A, PDP overestimates the step relative to ALE. For the slopes of model B, both curves almost coincide.
 
-En el modelo B, una **PAD que cae más rápido de ~−1 mmHg/min en 2 min** sube la probabilidad hasta ~+12 puntos
-porcentuales respecto a una PAD estable. Si la ventana ya tocó MAP < 65 (un "casi evento" de < 60 s), el riesgo sube
-~+3 pp. La TDA tiene efectos pequeños, de menos de 2 pp.
+In model B, a **DBP falling faster than ~−1 mmHg/min over 2 min** raises the probability by up to ~+12 percentage
+points relative to a stable DBP. If the window already touched MAP < 65 (a "near event" of < 60 s), the risk rises by
+~+3 pp. TDA has small effects, below 2 pp.
 %%
-**Permutation importance (validación)** coincide en lo esencial: en A domina la MAP actual (caída de AUROC ≈ 0,15 al
-permutarla; el resto < 0,01). En B, la pendiente de PAD a 2 min, la MAP mínima y la presión de pulso.
+**Permutation importance (validation)** agrees on the essentials: in A the current MAP dominates (AUROC drop ≈ 0.15
+when it is permuted; the rest < 0.01). In B, the 2-min DBP slope, the minimum MAP and the pulse pressure.
 %%
-## 4. XAI local: tres casos del test B
+## 4. Local XAI: three cases from test B
 
-Se toma el caso de score mediano dentro de cada grupo (los extremos tienden a ser artefactos):
+The case with the median score within each group is taken (extremes tend to be artifacts):
 
-- **Acierto anticipado (VP):** la contribución mayor es "MAP mínima = 49". Viene de un tramo con hueco de datos
-  alrededor de −1 min, probablemente una extracción o un lavado de la vía. El acierto podría deberse a un
-  **artefacto**, y solo la explicación local lo deja ver.
-- **Falsa alarma (FP):** la PAD cae durante 2–5 min y después la MAP se recupera. Con estos datos no sabemos si el
-  anestesista intervino. Una "falsa alarma" puede ser un riesgo real que se **trató a tiempo**.
-- **No detectada (FN):** la caída empieza después de *t* y la ventana no tenía precursor. Ningún modelo basado solo
-  en la ventana puede anticiparla.
+- **Anticipated hit (TP):** the largest contribution is "minimum MAP = 49". It comes from a stretch with a data gap
+  around −1 min, probably a blood draw or a line flush. The hit may be due to an **artifact**, and only the local
+  explanation reveals it.
+- **False alarm (FP):** the DBP falls for 2–5 min and then the MAP recovers. With these data we do not know whether
+  the anesthesiologist intervened. A "false alarm" may be a real risk that was **treated in time**.
+- **Missed (FN):** the fall starts after *t* and the window had no precursor. No model based only on the window can
+  anticipate it.
 %%
-## 5. Uso accionable de las explicaciones
+## 5. Actionable use of the explanations
 
-### 5.1 Mejora del modelo: detección de un atajo (antes y después)
+### 5.1 Model improvement: detecting a shortcut (before and after)
 
-SHAP sobre el modelo A revela que su rendimiento es la MAP actual, un atajo creado por el sesgo de selección de los
-negativos. **Acción:** reentrenar con negativos de zona gris emparejados (B). **Antes y después en los casos difíciles
-(test B):** AUROC 0,628 → 0,655, alarma universal (sens 1,00, VPP 0,20) → sens 0,85 con VPP 0,24, y Brier 0,76 → 0,15.
-La mejora de discriminación es pequeña, pero la de calibración y la del comportamiento de la alarma son grandes.
+SHAP on model A reveals that its performance is the current MAP, a shortcut created by the selection bias of the
+negatives. **Action:** retrain with matched gray-zone negatives (B). **Before and after on the hard cases (test B):**
+AUROC 0.628 → 0.655, universal alarm (sens 1.00, PPV 0.20) → sens 0.85 with PPV 0.24, and Brier 0.76 → 0.15. The
+discrimination gain is small, but the gains in calibration and in alarm behavior are large.
 %%
-### 5.2 Mejora del modelo: eliminar features redundantes
+### 5.2 Model improvement: removing redundant features
 
-Con el ranking SHAP **de validación** se reentrena B con las top-k features. Con **5 features** (pendiente de PAD a
-2 min, MAP mínima, pendiente de PAS a 2 min, presión de pulso media y pendiente de PAD a 5 min) la AUROC es igual a
-la del modelo con 34 features. Un modelo de 5 variables se le puede explicar al anestesista. Además, la TDA se
-descarta: no mejora ni la AUROC (sección 2) ni el ROAR (sección 6).
+Using the **validation** SHAP ranking, B is retrained with the top-k features. With **5 features** (2-min DBP slope,
+minimum MAP, 2-min SBP slope, mean pulse pressure and 5-min DBP slope) the AUROC equals that of the 34-feature model.
+A 5-variable model can be explained to the anesthesiologist. TDA is also discarded: it improves neither the AUROC
+(section 2) nor ROAR (section 6).
 %%
-### 5.3 Recomendaciones para el anestesista (hipótesis que hay que validar)
+### 5.3 Recommendations for the anesthesiologist (hypotheses to be validated)
 
-1. **En la zona gris (65–75 mmHg), no mirar el nivel sino la tendencia de los últimos 2 min, sobre todo de la
-   diastólica.** Una PAD que cae > 1 mmHg/min es el mayor marcador de riesgo de este modelo.
-2. **Una presión de pulso amplia con una diastólica que cae** encaja con vasodilatación (caída de resistencias),
-   el mecanismo típico de la hipotensión por anestésicos. Hipótesis clínica: se beneficiaría antes de un
-   vasopresor que de fluidos. Es una conjetura que el modelo *no* puede confirmar, porque no conocemos las
-   intervenciones.
-3. **Un "casi evento"** (MAP < 65 durante menos de 60 s en los últimos 10 min) aumenta el riesgo inmediato.
-4. **Las alarmas basadas en la MAP actual (incluido el HPI en la práctica) no aportan nada en la zona gris.** Con el
-   mejor modelo hay unas 10 falsas alarmas por hora de evaluación en zona gris: no sirve como alarma autónoma, como
-   mucho como indicador de tendencia.
+1. **In the gray zone (65–75 mmHg), look at the trend over the last 2 min rather than the level, especially for the
+   diastolic pressure.** A DBP falling > 1 mmHg/min is the strongest risk marker of this model.
+2. **A wide pulse pressure with a falling diastolic pressure** fits vasodilation (a drop in vascular resistance),
+   the typical mechanism of anesthetic-induced hypotension. Clinical hypothesis: it would benefit from a vasopressor
+   sooner than from fluids. This is a conjecture that the model *cannot* confirm, because the interventions are
+   unknown.
+3. **A "near event"** (MAP < 65 for less than 60 s in the last 10 min) increases the immediate risk.
+4. **Alarms based on the current MAP (including HPI in practice) add nothing in the gray zone.** With the best model
+   there are about 10 false alarms per evaluated hour in the gray zone: it is not usable as a standalone alarm, at most
+   as a trend indicator.
 %%
-## 6. Evaluación y crítica de las explicaciones
+## 6. Evaluation and critique of the explanations
 
-**Aleatorización (Adebayo et al.):** con etiquetas permutadas y el modelo reentrenado desde cero, la suma de |SHAP|
-cae ~9× en A y ~4× en B, la AUROC queda alrededor de 0,5 y el ranking deja de correlacionar con el real (ρ ≈ 0,2 y
-0,06). Las explicaciones dependen de lo aprendido: **pasan la prueba**. Aun así, el modelo aleatorio sigue
-teniendo |SHAP| > 0 porque ajusta ruido: un |SHAP| no nulo por sí solo no prueba nada.
+**Randomization (Adebayo et al.):** with permuted labels and the model retrained from scratch, the sum of |SHAP|
+drops ~9× in A and ~4× in B, the AUROC stays around 0.5 and the ranking stops correlating with the real one (ρ ≈ 0.2
+and 0.06). The explanations depend on what was learned: **they pass the test**. Even so, the random model still has
+|SHAP| > 0 because it fits noise: a non-zero |SHAP| alone proves nothing.
 %%
-**Eliminación con reentrenamiento (ROAR).** En A, quitar la MAP actual cuesta solo 0,007 de AUROC, porque la MAP
-mínima, la media y el % de tiempo < 70 la sustituyen. En B, quitar la top-1 (pendiente de PAD a 2 min) no cuesta
-nada, porque la pendiente de la PAS y la de la MAP la reemplazan. Las top-10 juntas sí cuestan (0,654 → 0,617, frente
-a ~0,657 quitando 10 al azar). **Lección: SHAP mide de qué depende *este* modelo, no qué información es
-*imprescindible*.** Con features redundantes, la importancia se reparte de forma arbitraria entre ellas.
+**Remove and retrain (ROAR).** In A, removing the current MAP costs only 0.007 AUROC, because the minimum MAP, the
+mean and the % of time < 70 replace it. In B, removing the top-1 (2-min DBP slope) costs nothing, because the SBP and
+MAP slopes replace it. The top-10 together do cost (0.654 → 0.617, vs ~0.657 when removing 10 at random). **Lesson:
+SHAP measures what *this* model depends on, not which information is *indispensable*.** With redundant features,
+importance is split arbitrarily among them.
 %%
-**Estabilidad y acuerdo.**
-- Entre semillas, el ranking global es muy estable (ρ 0,92–0,98, el top-5 casi idéntico). Las explicaciones
-  **locales** lo son menos (ρ mediana ≈ 0,83 y percentil 10 ≈ 0,72): el detalle de un waterfall concreto depende de
-  la semilla.
-- SHAP frente a permutación: ρ ≈ 0,6–0,66, con un top-5 compartido al 60–80 %. Coinciden en las primeras features y
-  difieren en la cola. Por ejemplo, la permutación pone una feature TDA (persistencia total H1 de la FC) en el top-5
-  de B+TDA y SHAP no. Permutar crea combinaciones fuera de la distribución en variables correlacionadas.
+**Stability and agreement.**
+- Across seeds, the global ranking is very stable (ρ 0.92–0.98, the top-5 almost identical). **Local** explanations
+  are less so (median ρ ≈ 0.83 and 10th percentile ≈ 0.72): the detail of a given waterfall depends on the seed.
+- SHAP vs permutation: ρ ≈ 0.6–0.66, with a shared top-5 of 60–80 %. They agree on the first features and differ in
+  the tail. For example, permutation puts a TDA feature (total H1 persistence of HR) in the top-5 of B+TDA and SHAP
+  does not. Permuting creates out-of-distribution combinations among correlated variables.
 %%
-**Infraespecificación: la crítica más importante.** Las 30 configuraciones de LightGBM probadas en A son
-indistinguibles en validación A (0,961–0,965), pero en validación B van de ~0,49 a ~0,64, sin correlación entre
-rankings. Los árboles poco profundos (3 hojas, casi aditivos) conservan algo de señal en B; los profundos caen al
-azar. Con un protocolo de validación sesgado, **la elección del modelo y sus explicaciones dependen de detalles
-arbitrarios**. Una auditoría con SHAP del modelo elegido no habría detectado el problema sin un conjunto de evaluación
-diseñado para ello (B).
+**Underspecification: the most important critique.** The 30 LightGBM configurations tried on A are
+indistinguishable on validation A (0.961–0.965), but on validation B they range from ~0.49 to ~0.64, with no
+correlation between rankings. Shallow trees (3 leaves, almost additive) keep some signal on B; deep ones fall to
+chance. With a biased validation protocol, **the choice of model and its explanations depend on arbitrary details**.
+A SHAP audit of the chosen model would not have detected the problem without an evaluation set designed for it (B).
 %%
-## 7. Limitaciones y riesgos de malinterpretación
+## 7. Limitations and risks of misinterpretation
 
-- **Intervenciones no observadas:** el modelo no sabe si se administró un vasopresor o fluidos. Parte de las
-  "falsas alarmas" pueden ser hipotensiones evitadas, y parte de las features (por ejemplo, una subida reciente de
-  la MAP) pueden reflejar tratamientos y no fisiología.
-- **SHAP ≠ causalidad:** "PAD que cae → riesgo" es una asociación del modelo, no un efecto de intervenir sobre la
-  PAD. Un anestesista no debe leer el waterfall como "qué tratar".
-- **Escala de las explicaciones:** SHAP está en log-odds y ALE en probabilidad. Un +0,2 en SHAP en B corresponde a
-  unos pocos puntos porcentuales. Sin esa traducción, un clínico sobrestimará el efecto.
-- **Artefactos:** el mejor ejemplo de acierto se apoya en un valor mínimo que probablemente es un artefacto. Las
-  explicaciones locales deben acompañarse siempre de la señal cruda.
-- **Generalización:** un solo hospital y solo cirugía no cardiaca; la definición de evento es fija (65 mmHg, 60 s) y
-  la prevalencia se ha fijado artificialmente al 20 %.
-- **TDA:** el resultado nulo vale para esta configuración (resolución de 2 s, d = 3, τ = 10 s, ventanas de 10 min). No
-  descarta que la TDA sobre ondas de alta resolución aporte.
+- **Unobserved interventions:** the model does not know whether a vasopressor or fluids were given. Some of the
+  "false alarms" may be prevented hypotension, and some features (for example, a recent rise of the MAP) may reflect
+  treatments rather than physiology.
+- **SHAP ≠ causality:** "falling DBP → risk" is an association of the model, not the effect of intervening on the
+  DBP. An anesthesiologist should not read the waterfall as "what to treat".
+- **Scale of the explanations:** SHAP is in log-odds and ALE in probability. A +0.2 SHAP in B corresponds to a few
+  percentage points. Without that translation, a clinician will overestimate the effect.
+- **Artifacts:** the best example of a hit relies on a minimum value that is probably an artifact. Local
+  explanations must always be shown together with the raw signal.
+- **Generalization:** a single hospital and only non-cardiac surgery; the event definition is fixed (65 mmHg, 60 s)
+  and the prevalence has been set artificially to 20 %.
+- **TDA:** the null result holds for this configuration (2-s resolution, d = 3, τ = 10 s, 10-min windows). It does
+  not rule out that TDA on high-resolution waveforms could help.
 %%
-## 8. Extensión: un modelo para todos los escenarios (N) y modelos más potentes
+## 8. Extension: one model for every scenario (N) and more powerful models
 
-A y B son **diseños experimentales** para desenmascarar el atajo. Pero el modelo que se usaría en quirófano tiene que
-funcionar con cualquier paciente. Por eso añadimos el **escenario N**: todas las muestras válidas, sin seleccionar
-negativos, con la prevalencia natural (≈ 3 %) y el mismo split por paciente. A y B son subconjuntos de N, y al
-reconstruirlos salen idénticos a los guardados.
+A and B are **experimental designs** to unmask the shortcut. But the model that would be used in the operating room
+has to work with any patient. That is why we add **scenario N**: all valid samples, without selecting negatives, at
+the natural prevalence (≈ 3 %) and with the same patient split. A and B are subsets of N, and when rebuilt they come
+out identical to the saved ones.
 
-También probamos modelos **más potentes**: una MLP sobre las features y dos redes sobre la **señal cruda** de 10 min
-(CNN 1D y GRU), que aprenden sus propias features. Todos los modelos se entrenan en A, B y N y se evalúan en todos
-los test, además de en dos franjas del test N: la zona gris natural (65–75, sin emparejar) y MAP > 75.
+We also try **more powerful** models: an MLP on the features and two networks on the **raw signal** of the 10-min
+window (1D CNN and GRU), which learn their own features. Every model is trained on A, B and N and evaluated on every
+test set, and also on two bands of the N test: the natural gray zone (65–75, not matched) and MAP > 75.
 %%
-**Lectura de la matriz.**
-- **Las redes no ganan.** En la zona gris emparejada (test B), GRU, CNN y MLP quedan en 0,62–0,65 frente a 0,655 de
-  LightGBM. Ninguna diferencia emparejada es significativa (GRU − LightGBM = −0,002 [−0,026; 0,020]). La GRU tenía
-  0,70 en validación, pero en test queda igual: es el optimismo de elegir en validación.
-- **El modelo general (N)** obtiene 0,85 en el test natural (umbral MAP: 0,80) y 0,71–0,72 en la zona gris natural,
-  donde gana al especialista B (+0,049 [0,022; 0,076]). En la zona gris emparejada el especialista B gana un poco
-  (−0,034 [−0,058; −0,008]).
-- **Los especialistas se rompen fuera de su franja.** La CNN entrenada en B obtiene 0,27 en el test A: ranking
-  invertido, porque nunca vio MAP > 75.
-- **En uso real**, el modelo N da ~19 falsas alarmas por hora con sensibilidad 0,8, y solo ~1 de cada 9 avisos es
-  verdadero. Un AUROC global de 0,85 esconde un rendimiento mucho peor justo donde importa.
+**Reading the matrix.**
+- **The networks do not win.** In the matched gray zone (test B), GRU, CNN and MLP stay at 0.62–0.65 vs 0.655 for
+  LightGBM. No paired difference is significant (GRU − LightGBM = −0.002 [−0.026; 0.020]). The GRU had 0.70 on
+  validation, but on test it is the same: this is the optimism of selecting on validation.
+- **The general model (N)** reaches 0.85 on the natural test (MAP threshold: 0.80) and 0.71–0.72 in the natural gray
+  zone, where it beats the B specialist (+0.049 [0.022; 0.076]). In the matched gray zone the B specialist wins
+  slightly (−0.034 [−0.058; −0.008]).
+- **Specialists break outside their band.** The CNN trained on B gets 0.27 on test A: an inverted ranking, because it
+  never saw MAP > 75.
+- **In real use**, model N gives ~19 false alarms per hour at sensitivity 0.8, and only ~1 in 9 alarms is true. A
+  global AUROC of 0.85 hides a much worse performance exactly where it matters.
 %%
-**¿Qué mira el modelo general?** Con MAP > 75, la MAP actual pesa un 16 %, y en la zona gris un 29 %. El modelo
-combina nivel y tendencia, y en la zona gris se apoya *más* en el nivel. Con prevalencia natural es legítimo: dentro
-de 65–75, cuanto más cerca de 65, más riesgo (el umbral MAP da 0,656 ahí). Pero es justo lo que el escenario B
-neutraliza.
+**What does the general model look at?** With MAP > 75, the current MAP weighs 16 %, and in the gray zone 29 %. The
+model combines level and trend, and in the gray zone it relies *more* on the level. At natural prevalence this is
+legitimate: within 65–75, the closer to 65, the higher the risk (the MAP threshold gives 0.656 there). But it is
+exactly what scenario B neutralizes.
 %%
-**Integrated Gradients de la CNN (implementación propia en `src/deep.py`).** IG reparte la diferencia
-f(x) − f(base) entre cada señal y cada instante de la ventana. La base es la media de train. Comprobamos la
-completitud: el error es ~0,02 en logit frente a diferencias de 1–3.
-- La CNN-N concentra la atribución en el último minuto y en la MAP: lee sobre todo el nivel reciente.
-- La CNN-B reparte más por la ventana. El pico en el borde inicial (−10 min) es casi seguro un artefacto del
-  padding de las convoluciones.
+**Integrated Gradients of the CNN (own implementation in `src/deep.py`).** IG splits the difference
+f(x) − f(baseline) among every signal and every moment of the window. The baseline is the train mean. We check
+completeness: the error is ~0.02 in logit vs differences of 1–3.
+- CNN-N concentrates the attribution on the last minute and on the MAP: it mostly reads the recent level.
+- CNN-B spreads it more over the window. The peak at the initial edge (−10 min) is almost certainly an artifact of the
+  convolution padding.
 
-**Sanity check de aleatorización.** El mapa de IG de la red entrenada se parece bastante al de la misma red con
-pesos aleatorios en la zona gris de la CNN-N (ρ = 0,60). Parte de la estructura del mapa la imponen la arquitectura y
-la entrada, no lo aprendido. Las explicaciones de redes sobre señal cruda necesitan este control.
+**Randomization sanity check.** The IG map of the trained network is quite similar to that of the same network with
+random weights in the gray zone of CNN-N (ρ = 0.60). Part of the structure of the map is imposed by the architecture
+and the input, not by what was learned. Explanations of networks on raw signals need this control.
 
-**Atribución por señal (fig. 34).** La CNN-B y LightGBM-B rinden igual, pero no "miran" lo mismo: la CNN reparte
-hacia FC y SpO₂, y LightGBM se concentra en la PAD. Es otra muestra de que modelos igual de buenos pueden dar
-explicaciones distintas (infraespecificación).
+**Attribution by signal (fig. 34).** CNN-B and LightGBM-B perform the same, but they do not "look" at the same
+things: the CNN spreads attribution towards HR and SpO₂, and LightGBM concentrates on the DBP. This is another sign
+that equally good models can give different explanations (underspecification).

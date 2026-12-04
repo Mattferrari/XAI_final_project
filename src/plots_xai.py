@@ -1,4 +1,4 @@
-"""XAI figures (SHAP, ALE, permutation, local cases, sanity checks). Text in Spanish."""
+"""XAI figures (SHAP, ALE, permutation, local cases, sanity checks). Text in English."""
 from __future__ import annotations
 
 import matplotlib
@@ -27,7 +27,7 @@ def _beeswarm(ax, sv, X, feats, pretty, n=12, title=""):
                    linewidths=0, rasterized=True)
     ax.set_yticks(range(len(order)), [pretty(feats[j]) for j in order[::-1]], fontsize=8)
     ax.axvline(0, color=INK2, lw=0.8)
-    ax.set_xlabel("Valor SHAP (log-odds de hipotensión)")
+    ax.set_xlabel("SHAP value (log-odds of hypotension)")
     ax.set_title(title, fontsize=10)
     ax.grid(axis="y", visible=False)
 
@@ -35,14 +35,14 @@ def _beeswarm(ax, sv, X, feats, pretty, n=12, title=""):
 def shap_beeswarm_pair(cfg, res, pretty):
     fig, axes = plt.subplots(1, 3, figsize=(17, 5.2))
     _beeswarm(axes[0], res["A"]["sv"], res["A"]["X"], res["A"]["feats"], pretty,
-              title="Modelo A (negativos fáciles) · test A")
+              title="Model A (easy negatives) · test A")
     _beeswarm(axes[1], res["B"]["sv"], res["B"]["X"], res["B"]["feats"], pretty,
-              title="Modelo B (zona gris emparejada) · test B")
+              title="Model B (matched gray zone) · test B")
     _beeswarm(axes[2], res["BT"]["sv"], res["BT"]["X"], res["BT"]["feats"], pretty,
-              title="Modelo B + TDA · test B")
+              title="Model B + TDA · test B")
     sm = matplotlib.cm.ScalarMappable(cmap=CMAP)
     cb = fig.colorbar(sm, ax=axes, shrink=0.6, pad=0.01)
-    cb.set_label("Valor de la feature (percentil)")
+    cb.set_label("Feature value (percentile)")
     cb.set_ticks([0, 1], labels=["bajo", "alto"])
     savefig(fig, "10_shap_beeswarm_A_B_BT", cfg)
 
@@ -58,13 +58,13 @@ def shap_ranking_A_vs_B(cfg, res, pretty, n=12):
     y = np.arange(len(feats))
     fig, ax = plt.subplots(figsize=(9.5, 0.45 * len(feats) + 1.8))
     h = 0.27
-    ax.barh(y + h, [sA[f] for f in feats], h, color=BLUE, label="Modelo A en test A")
-    ax.barh(y, [sAB[f] for f in feats], h, color="#9fc3ee", label="Modelo A aplicado a test B")
-    ax.barh(y - h, [sB[f] for f in feats], h, color=ORANGE, label="Modelo B en test B")
+    ax.barh(y + h, [sA[f] for f in feats], h, color=BLUE, label="Model A on test A")
+    ax.barh(y, [sAB[f] for f in feats], h, color="#9fc3ee", label="Model A applied to test B")
+    ax.barh(y - h, [sB[f] for f in feats], h, color=ORANGE, label="Model B on test B")
     ax.set_yticks(y, [pretty(f) for f in feats])
-    ax.set_xlabel("Proporción del |SHAP| medio total")
-    ax.set_title("¿Qué mira el modelo? Importancia SHAP relativa:\nentrenado con negativos fáciles (A) "
-                 "frente a zona gris emparejada (B)", fontsize=10.5)
+    ax.set_xlabel("Share of total mean |SHAP|")
+    ax.set_title("What does the model look at? Relative SHAP importance:\ntrained with easy negatives (A) "
+                 "vs matched gray zone (B)", fontsize=10.5)
     ax.legend(loc="lower right")
     ax.grid(axis="y", visible=False)
     savefig(fig, "11_shap_ranking_A_vs_B", cfg)
@@ -79,7 +79,7 @@ def shap_dependence(cfg, res, feats, tda_feat, pretty):
             ax = axes[r, c]
             if f not in R["feats"]:
                 ax.axis("off")
-                ax.text(0.5, 0.5, "feature no disponible\nen este modelo", ha="center", va="center", color=INK2)
+                ax.text(0.5, 0.5, "feature not available\nin this model", ha="center", va="center", color=INK2)
                 continue
             j = R["feats"].index(f)
             x = R["X"][f].to_numpy(dtype=float)
@@ -90,8 +90,8 @@ def shap_dependence(cfg, res, feats, tda_feat, pretty):
             ax.axhline(0, color=INK2, lw=0.8)
             ax.set_xlabel(pretty(f), fontsize=8.5)
             if c == 0:
-                ax.set_ylabel("SHAP · " + ("modelo A (test A)" if key == "A" else "modelo B+TDA (test B)"))
-    fig.suptitle("Gráficos de dependencia SHAP")
+                ax.set_ylabel("SHAP · " + ("model A (test A)" if key == "A" else "model B+TDA (test B)"))
+    fig.suptitle("SHAP dependence plots")
     savefig(fig, "12_shap_dependence", cfg)
 
 
@@ -102,7 +102,7 @@ def ale_figure(cfg, curves, feats, pretty):
     axes = axes.ravel()
     for ax in axes[len(feats):]:
         ax.axis("off")
-    style = {"A": (BLUE, "Modelo A"), "B": (AQUA, "Modelo B"), "BT": (ORANGE, "Modelo B+TDA")}
+    style = {"A": (BLUE, "Model A"), "B": (AQUA, "Model B"), "BT": (ORANGE, "Model B+TDA")}
     for ax, f in zip(axes, feats):
         keys = [k for k in curves if k[1] == f]
         for name, (col, lab) in style.items():
@@ -116,25 +116,25 @@ def ale_figure(cfg, curves, feats, pretty):
         ax.set_xlabel(pretty(f), fontsize=9)
         ax.set_title(pretty(f), fontsize=9.5)
     for r in range(nrow):
-        axes[r * ncol].set_ylabel("Efecto en P(hipotensión), centrado")
+        axes[r * ncol].set_ylabel("Effect on P(hypotension), centered")
     axes[0].legend(fontsize=7)
-    fig.suptitle("ALE propio (continua) frente a PDP (punteada), sobre validación. Fila 1: features fijadas a priori; "
-                 "fila 2: las 3 más importantes del modelo B según SHAP")
+    fig.suptitle("Own ALE (solid) vs PDP (dotted), on validation. Row 1: features fixed a priori; "
+                 "row 2: the 3 most important features of model B by SHAP")
     savefig(fig, "13_ale_vs_pdp", cfg)
 
 
 def permutation_figure(cfg, perm, pretty, n=12):
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.6))
-    for ax, (name, ttl, col) in zip(axes, [("A", "Modelo A · val A", BLUE), ("B", "Modelo B · val B", AQUA),
-                                           ("BT", "Modelo B+TDA · val B", ORANGE)]):
+    for ax, (name, ttl, col) in zip(axes, [("A", "Model A · val A", BLUE), ("B", "Model B · val B", AQUA),
+                                           ("BT", "Model B+TDA · val B", ORANGE)]):
         pi = perm[name].head(n)[::-1]
         ax.barh(range(len(pi)), pi.importance, xerr=pi.sd, color=col, error_kw={"ecolor": INK2, "lw": 1})
         ax.set_yticks(range(len(pi)), [pretty(f) for f in pi.feature], fontsize=8)
-        ax.set_xlabel("Caída de AUROC al permutar")
+        ax.set_xlabel("AUROC drop when permuted")
         ax.set_title(ttl)
         ax.axvline(0, color=INK2, lw=0.8)
         ax.grid(axis="y", visible=False)
-    fig.suptitle("Permutation importance (5 repeticiones, validación)")
+    fig.suptitle("Permutation importance (5 repeats, validation)")
     savefig(fig, "14_permutation_importance", cfg)
 
 
@@ -149,29 +149,29 @@ def local_figure(cfg, picks, base, thr, pretty, n_feats=8):
         tt = (np.arange(sl.start, sl.stop) - t) * dt / 60
         ax = fig.add_subplot(gs[2 * k, 0])
         ax.plot(tt, df.MAP.to_numpy()[sl], color=INK, lw=1.2, label="MAP")
-        ax.plot(tt, df.SBP.to_numpy()[sl], color=INK2, lw=0.7, alpha=0.6, label="PAS / PAD")
+        ax.plot(tt, df.SBP.to_numpy()[sl], color=INK2, lw=0.7, alpha=0.6, label="SBP / DBP")
         ax.plot(tt, df.DBP.to_numpy()[sl], color=INK2, lw=0.7, alpha=0.6)
         ax.axvspan(0, 5, color=YELLOW, alpha=0.12, lw=0)
         ax.axvline(0, color=INK2, lw=1)
         ax.axhline(65, color=RED, ls="--", lw=1)
         ax.set_ylabel("mmHg")
-        ax.set_title(f"{c['title']} · caso {int(c['row'].caseid)} · P(hipotensión) = {c['p']:.2f} "
-                     f"(umbral {thr:.2f}) · etiqueta real = {int(c['row'].label)}", fontsize=9.5)
+        ax.set_title(f"{c['title']} · case {int(c['row'].caseid)} · P(hypotension) = {c['p']:.2f} "
+                     f"(threshold {thr:.2f}) · true label = {int(c['row'].label)}", fontsize=9.5)
         ax.legend(fontsize=7, loc="upper left")
         ax.set_xlim(-10, 5)
-        ax.text(2.5, 0.97, "horizonte 5 min\n(no visto por el modelo)", ha="center", va="top", fontsize=7.5,
+        ax.text(2.5, 0.97, "5-min horizon\n(not seen by the model)", ha="center", va="top", fontsize=7.5,
                 color=INK2, transform=ax.get_xaxis_transform())
         ax2 = fig.add_subplot(gs[2 * k + 1, 0], sharex=ax)
         ax2.plot(tt, df.HR.to_numpy()[sl], color=VIOLET, lw=1)
         ax2.axvline(0, color=INK2, lw=1)
         ax2.axvspan(0, 5, color=YELLOW, alpha=0.12, lw=0)
-        ax2.set_ylabel("FC (lpm)")
-        ax2.set_xlabel("Minutos respecto al instante de predicción t")
+        ax2.set_ylabel("HR (bpm)")
+        ax2.set_xlabel("Minutes relative to prediction time t")
         axw = fig.add_subplot(gs[2 * k:2 * k + 2, 1])
         sv = pd.Series(c["sv"], index=c["x"].index)
         top = sv.abs().nlargest(n_feats).index
         rest = sv.drop(top).sum()
-        items = [(f"{pretty(f)} = {c['x'][f]:.2f}", sv[f]) for f in top] + [("resto de features", rest)]
+        items = [(f"{pretty(f)} = {c['x'][f]:.2f}", sv[f]) for f in top] + [("other features", rest)]
         items = items[::-1]
         cum = base
         for i, (lab, v) in enumerate(items):
@@ -186,9 +186,9 @@ def local_figure(cfg, picks, base, thr, pretty, n_feats=8):
         axw.axvline(cum, color=INK, lw=1)
         axw.set_yticks(range(len(items)), [lab for lab, _ in items], fontsize=7.5)
         axw.set_xlabel(f"log-odds (base E[f(x)] = {base:.2f} → f(x) = {cum:.2f})")
-        axw.set_title("Contribuciones SHAP (rojo = empuja hacia la alarma)", fontsize=9)
+        axw.set_title("SHAP contributions (red = pushes towards the alarm)", fontsize=9)
         axw.grid(axis="y", visible=False)
-    savefig(fig, "15_casos_locales_B", cfg)
+    savefig(fig, "15_local_cases_B", cfg)
 
 
 def randomization_figure(cfg, xdir, pretty, n=12):
@@ -198,31 +198,31 @@ def randomization_figure(cfg, xdir, pretty, n=12):
         rnd = pd.read_csv(xdir / f"shap_importance_{name}_randomized.csv").set_index("feature").mean_abs_shap
         feats = real.nlargest(n).index[::-1]
         y = np.arange(len(feats))
-        ax.barh(y + 0.2, real[feats], 0.4, color=BLUE if name == "A" else AQUA, label="Modelo real")
-        ax.barh(y - 0.2, rnd[feats], 0.4, color=GRAY, label="Etiquetas permutadas")
+        ax.barh(y + 0.2, real[feats], 0.4, color=BLUE if name == "A" else AQUA, label="Real model")
+        ax.barh(y - 0.2, rnd[feats], 0.4, color=GRAY, label="Permuted labels")
         ax.set_yticks(y, [pretty(f) for f in feats], fontsize=8)
-        ax.set_xlabel("|SHAP| medio (log-odds)")
-        ax.set_title(f"Modelo {name}: explicación real frente a modelo con etiquetas permutadas", fontsize=10)
+        ax.set_xlabel("Mean |SHAP| (log-odds)")
+        ax.set_title(f"Model {name}: real explanation vs model with permuted labels", fontsize=10)
         ax.legend(loc="lower right")
         ax.grid(axis="y", visible=False)
-    savefig(fig, "20_sanity_aleatorizacion", cfg)
+    savefig(fig, "20_sanity_randomization", cfg)
 
 
 def roar_figure(cfg, roar):
     fig, axes = plt.subplots(1, 3, figsize=(14, 3.9))
     for ax, (name, col) in zip(axes, [("A", BLUE), ("B", AQUA), ("BT", ORANGE)]):
-        d = roar[roar.modelo == name]
-        top = d[d.tipo == "top-SHAP"].groupby("k").auroc.mean()
-        rnd = d[d.tipo == "aleatorio"].groupby("k").auroc
-        ax.plot(top.index, top.values, marker="o", color=col, label="quitar top-k según SHAP")
+        d = roar[roar.model == name]
+        top = d[d.kind == "top-SHAP"].groupby("k").auroc.mean()
+        rnd = d[d.kind == "random"].groupby("k").auroc
+        ax.plot(top.index, top.values, marker="o", color=col, label="remove top-k by SHAP")
         m, s = rnd.mean(), rnd.std().fillna(0)
-        ax.plot(m.index, m.values, marker="s", color=GRAY, label="quitar k al azar (media ± DE)")
+        ax.plot(m.index, m.values, marker="s", color=GRAY, label="remove k at random (mean ± SD)")
         ax.fill_between(m.index, m - s, m + s, color=GRAY, alpha=0.2, lw=0)
-        ax.set(title={"A": "Modelo A · test A", "B": "Modelo B · test B", "BT": "Modelo B+TDA · test B"}[name],
-               xlabel="k features eliminadas (con reentrenamiento)", ylabel="AUROC test")
+        ax.set(title={"A": "Model A · test A", "B": "Model B · test B", "BT": "Model B+TDA · test B"}[name],
+               xlabel="k features removed (with retraining)", ylabel="AUROC test")
         ax.set_xticks([0, 1, 3, 5, 10])
     axes[0].legend(fontsize=8)
-    fig.suptitle("Eliminación con reentrenamiento (estilo ROAR)")
+    fig.suptitle("Remove and retrain (ROAR-style)")
     savefig(fig, "21_roar", cfg)
 
 
@@ -230,11 +230,11 @@ def stability_agreement_figure(cfg, stab, xdir, pretty):
     fig, axes = plt.subplots(1, 4, figsize=(18, 4.4))
     names, cols = ["A", "B", "BT"], [BLUE, AQUA, ORANGE]
     for i, (n, c) in enumerate(zip(names, cols)):
-        dv = stab[stab.modelo == n].spearman.to_numpy()
+        dv = stab[stab.model == n].spearman.to_numpy()
         axes[0].scatter(np.full(len(dv), i) + np.random.default_rng(i).uniform(-0.1, 0.1, len(dv)), dv, color=c, s=25)
         axes[0].plot([i - 0.25, i + 0.25], [np.mean(dv)] * 2, color=INK, lw=2)
     axes[0].set_xticks(range(3), ["A", "B", "B+TDA"])
-    axes[0].set(title="Estabilidad entre semillas\n(Spearman del ranking |SHAP|, 10 pares)", ylabel="ρ de Spearman")
+    axes[0].set(title="Stability across seeds\n(Spearman of |SHAP| ranking, 10 pairs)", ylabel="Spearman ρ")
     for ax, name, c in zip(axes[1:], names, cols):
         d = pd.read_csv(xdir / f"agreement_{name}.csv")
         rs, rp = d.shap_val.rank(ascending=False), d.perm_val.rank(ascending=False)
@@ -245,8 +245,8 @@ def stability_agreement_figure(cfg, stab, xdir, pretty):
             ax.annotate(pretty(r.feature), (r.rs, r.rp), fontsize=6.5, color=INK2, xytext=(4, 2),
                         textcoords="offset points")
         rho = spearmanr(d.shap_val, d.perm_val).statistic
-        ax.set(title=f"{'B+TDA' if name == 'BT' else name}: SHAP frente a permutación (ρ = {rho:.2f})",
-               xlabel="Rango SHAP (1 = más importante)", ylabel="Rango permutación")
+        ax.set(title=f"{'B+TDA' if name == 'BT' else name}: SHAP vs permutation (ρ = {rho:.2f})",
+               xlabel="SHAP rank (1 = most important)", ylabel="Permutation rank")
         ax.invert_xaxis()
         ax.invert_yaxis()
-    savefig(fig, "22_estabilidad_y_acuerdo", cfg)
+    savefig(fig, "22_stability_agreement", cfg)

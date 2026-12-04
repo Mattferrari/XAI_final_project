@@ -11,8 +11,8 @@ COMPARISONS = [  # (test set, model 1, model 2): difference = AUROC(model 1) - A
     ("B", "B_gru", "B_lgbm"), ("B", "B_cnn", "B_lgbm"), ("B", "B_mlp", "B_lgbm"),
     ("B", "N_lgbm", "B_lgbm"), ("B", "N_gru", "B_lgbm"),
     ("N", "N_gru", "N_lgbm"), ("N", "N_cnn", "N_lgbm"), ("N", "N_lgbm", "map"),
-    ("N_gris", "N_gru", "N_lgbm"), ("N_gris", "N_cnn", "N_lgbm"), ("N_gris", "N_lgbm", "B_lgbm"),
-    ("N_gris", "N_lgbm", "map"),
+    ("N_gray", "N_gru", "N_lgbm"), ("N_gray", "N_cnn", "N_lgbm"), ("N_gray", "N_lgbm", "B_lgbm"),
+    ("N_gray", "N_lgbm", "map"),
 ]
 
 
@@ -32,7 +32,7 @@ def paired(cfg, n_boot=1000):
                 continue
             diffs.append(roc_auc_score(y[idx], a[idx]) - roc_auc_score(y[idx], b[idx]))
         diffs = np.array(diffs)
-        rows.append({"test": test, "modelo_1": m1, "modelo_2": m2,
+        rows.append({"test": test, "model_1": m1, "model_2": m2,
                      "diff_auroc": roc_auc_score(y, a) - roc_auc_score(y, b),
                      "lo": np.percentile(diffs, 2.5), "hi": np.percentile(diffs, 97.5),
                      "p_diff_le_0": float((diffs <= 0).mean())})

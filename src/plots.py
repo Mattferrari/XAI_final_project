@@ -1,4 +1,4 @@
-"""Shared figure style and plotting helpers. All figure text is in Spanish.
+"""Shared figure style and plotting helpers. All figure text is in English.
 
 Palette: validated categorical order (blue, orange, aqua, ...) from the dataviz reference palette;
 red is reserved for hypotension / alarms.
@@ -17,7 +17,7 @@ import pandas as pd  # noqa: E402
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = (
     "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
 GRAY, INK, INK2 = "#9a9893", "#0b0b0b", "#52514e"
-MODEL_COLORS = {"Umbral MAP": GRAY, "Reg. logística": AQUA, "LightGBM": BLUE, "LightGBM + TDA": ORANGE}
+MODEL_COLORS = {"MAP threshold": GRAY, "Logistic reg.": AQUA, "LightGBM": BLUE, "LightGBM + TDA": ORANGE}
 
 plt.rcParams.update({
     "figure.dpi": 100, "savefig.dpi": 200, "font.size": 10, "axes.titlesize": 11,
@@ -53,7 +53,7 @@ def labeling_check_figure(cfg: dict, n_cases: int = 3):
         df = load_clean(int(cid), cfg)
         m = df.MAP.to_numpy()
         tmin = np.arange(len(m)) * dt / 60
-        ax.plot(tmin, m, color=INK2, lw=0.8, label="MAP (limpia)")
+        ax.plot(tmin, m, color=INK2, lw=0.8, label="MAP (cleaned)")
         for s, e in detect_events(m, 65, 30):
             ax.axvspan(s * dt / 60, (e + 1) * dt / 60, color=RED, alpha=0.18, lw=0)
         ax.axhline(65, color=RED, lw=1, ls="--")
@@ -66,26 +66,26 @@ def labeling_check_figure(cfg: dict, n_cases: int = 3):
                 gg = g[g.label == lab]
                 if nm == "A":
                     ax.scatter(gg.t_s / 60, gg.MAP_now, s=12, marker="o", color=col, alpha=0.75, lw=0,
-                               zorder=3, label=f"A {'positivo' if lab else 'negativo'} (punto)")
+                               zorder=3, label=f"A {'positive' if lab else 'negative'} (dot)")
                 else:
                     ax.scatter(gg.t_s / 60, gg.MAP_now, s=38, marker="s", facecolors="none", edgecolors=col,
-                               linewidths=1.2, zorder=4, label=f"B {'positivo' if lab else 'negativo'} (cuadrado)")
-        ax.set_title(f"Caso {cid}: MAP y muestras etiquetadas (franja amarilla = zona gris 65–75 mmHg; "
-                     f"rojo = evento de hipotensión)")
+                               linewidths=1.2, zorder=4, label=f"B {'positive' if lab else 'negative'} (square)")
+        ax.set_title(f"Case {cid}: MAP and labeled samples (yellow band = gray zone 65–75 mmHg; "
+                     f"red = hypotension event)")
         ax.set_ylabel("MAP (mmHg)")
         ax.set_ylim(30, 140)
-    axes[-1].set_xlabel("Tiempo desde el inicio del registro (min)")
+    axes[-1].set_xlabel("Time since start of recording (min)")
     axes[0].legend(ncol=5, loc="upper right", fontsize=7.5, framealpha=0.9, frameon=True)
-    savefig(fig, "00_comprobacion_etiquetado", cfg)
+    savefig(fig, "00_labeling_check", cfg)
 
 
 SCORE_STYLE = {  # score column -> (label, color, linestyle)
-    "map": ("Umbral MAP (−MAP_now)", GRAY, "-"),
-    "A_lr": ("Reg. logística entrenada en A", AQUA, "--"),
-    "A_lgbm": ("LightGBM entrenado en A", BLUE, "--"),
-    "B_lr": ("Reg. logística entrenada en B", AQUA, "-"),
-    "B_lgbm": ("LightGBM entrenado en B", BLUE, "-"),
-    "BT_lgbm": ("LightGBM + TDA entrenado en B", ORANGE, "-"),
+    "map": ("MAP threshold (−MAP_now)", GRAY, "-"),
+    "A_lr": ("Logistic reg. trained on A", AQUA, "--"),
+    "A_lgbm": ("LightGBM trained on A", BLUE, "--"),
+    "B_lr": ("Logistic reg. trained on B", AQUA, "-"),
+    "B_lgbm": ("LightGBM trained on B", BLUE, "-"),
+    "BT_lgbm": ("LightGBM + TDA trained on B", ORANGE, "-"),
 }
 
 
@@ -107,37 +107,37 @@ def performance_figures(cfg, preds: dict, res: pd.DataFrame):
             axes[row, 1].plot(rc, pr, color=col, ls=ls, label=lab)
         axes[row, 0].plot([0, 1], [0, 1], color="#cccccc", lw=1)
         axes[row, 1].axhline(prev, color="#cccccc", lw=1)
-        axes[row, 1].text(0.99, prev + 0.01, f"prevalencia = {prev:.2f}", ha="right", va="bottom", fontsize=8, color=INK2)
-        axes[row, 0].set(title=f"ROC — test escenario {scen}", xlabel="1 − especificidad", ylabel="Sensibilidad")
-        axes[row, 1].set(title=f"Precisión-exhaustividad — test escenario {scen}", xlabel="Sensibilidad (recall)",
-                         ylabel="Precisión (VPP)", ylim=(0, 1.02))
+        axes[row, 1].text(0.99, prev + 0.01, f"prevalence = {prev:.2f}", ha="right", va="bottom", fontsize=8, color=INK2)
+        axes[row, 0].set(title=f"ROC — scenario {scen} test", xlabel="1 − specificity", ylabel="Sensitivity")
+        axes[row, 1].set(title=f"Precision-recall — scenario {scen} test", xlabel="Sensitivity (recall)",
+                         ylabel="Precision (PPV)", ylim=(0, 1.02))
         axes[row, 0].legend(fontsize=7.5, loc="lower right")
-    savefig(fig, "01_curvas_roc_pr", cfg)
+    savefig(fig, "01_roc_pr_curves", cfg)
 
     # 2) forest plot of AUROC / AUPRC with patient-bootstrap CIs
     r = res.copy()
-    r["etiqueta"] = r.apply(lambda x: f"{x.entrena}→{x.evalua} · {x.modelo}"
-                            + (" (umbral val B)" if x.entrena == "A" and x.evalua == "B" and x.umbral_de_val == "B" else ""), axis=1)
-    r = r[~((r.entrena == "A") & (r.evalua == "B") & (r.umbral_de_val == "B"))]  # same AUROC/AUPRC
+    r["tag"] = r.apply(lambda x: f"{x.train}→{x.test} · {x.model}"
+                            + (" (val B threshold)" if x.train == "A" and x.test == "B" and x.threshold_from == "B" else ""), axis=1)
+    r = r[~((r.train == "A") & (r.test == "B") & (r.threshold_from == "B"))]  # same AUROC/AUPRC
     fig, axes = plt.subplots(1, 2, figsize=(11, 0.45 * len(r) + 1.5), sharey=True)
     ypos = np.arange(len(r))[::-1]
     for ax, met, ttl in [(axes[0], "auroc", "AUROC"), (axes[1], "auprc", "AUPRC")]:
         for yv, (_, x) in zip(ypos, r.iterrows()):
-            c = MODEL_COLORS.get(x.modelo, INK2)
+            c = MODEL_COLORS.get(x.model, INK2)
             ax.plot([x[f"{met}_lo"], x[f"{met}_hi"]], [yv, yv], color=c, lw=2, solid_capstyle="round")
             ax.scatter([x[met]], [yv], color=c, s=40, zorder=3, edgecolors="white", linewidths=1.5)
             ax.text(x[f"{met}_hi"] + 0.01, yv, f"{x[met]:.3f}", va="center", fontsize=8, color=INK2)
-        ax.set_title(ttl + (" (prevalencia de test = 0,20; línea gris = azar)" if met == "auprc" else " (línea gris = azar)"))
+        ax.set_title(ttl + (" (test prevalence = 0.20; gray line = chance)" if met == "auprc" else " (gray line = chance)"))
         ax.axvline(0.5 if met == "auroc" else 0.2, color="#cccccc", lw=1)
         lo = min(r[f"{met}_lo"].min(), 0.5 if met == "auroc" else 0.2) - 0.05
         ax.set_xlim(max(lo, 0), 1.08)
-    axes[0].set_yticks(ypos, r.etiqueta)
+    axes[0].set_yticks(ypos, r.tag)
     for yv, (_, x) in zip(ypos, r.iterrows()):
-        if x.evalua == "B" and x.entrena == "—":
+        if x.test == "B" and x.train == "—":
             for ax in axes:
                 ax.axhline(yv + 0.5, color=INK2, lw=0.8)
-    fig.suptitle("Matriz de experimentos (entrena→evalúa) · IC 95 % por bootstrap a nivel de paciente")
-    savefig(fig, "02_matriz_experimentos_ic", cfg)
+    fig.suptitle("Experiment matrix (train→test) · 95% CI by patient-level bootstrap")
+    savefig(fig, "02_experiment_matrix_ci", cfg)
 
     # 3) calibration
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.3))
@@ -150,7 +150,7 @@ def performance_figures(cfg, preds: dict, res: pd.DataFrame):
             ax.plot(rel.pred, rel.obs, marker="o", ms=4, color=col, ls=ls,
                     label=f"{lab} (Brier {brier_score_loss(d.label, d[c]):.3f})")
         ax.plot([0, 1], [0, 1], color="#cccccc", lw=1)
-        ax.set(title=f"Calibración — test escenario {scen}", xlabel="Probabilidad predicha (media del bin)",
-               ylabel="Frecuencia observada", xlim=(0, 1), ylim=(0, 1))
+        ax.set(title=f"Calibration — scenario {scen} test", xlabel="Predicted probability (bin mean)",
+               ylabel="Observed frequency", xlim=(0, 1), ylim=(0, 1))
         ax.legend(fontsize=7.5, loc="upper left")
-    savefig(fig, "03_calibracion", cfg)
+    savefig(fig, "03_calibration", cfg)

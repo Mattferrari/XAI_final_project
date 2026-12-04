@@ -1,7 +1,7 @@
-"""Generate notebooks/01_proyecto_xai.ipynb (narrative: data -> models -> XAI -> actions -> critique).
+"""Generate notebooks/01_xai_project.ipynb (narrative: data -> models -> XAI -> actions -> critique).
 
 The notebook imports from src/ and loads cached results, so it runs in about a minute.
-    python scripts/build_notebook.py && jupyter nbconvert --to notebook --execute --inplace notebooks/01_proyecto_xai.ipynb
+    python scripts/build_notebook.py && jupyter nbconvert --to notebook --execute --inplace notebooks/01_xai_project.ipynb
 """
 from pathlib import Path
 
@@ -24,7 +24,7 @@ def main():
             cells.append(nbf.v4.new_code_cell(py.strip()))
     nb["cells"] = cells
     nb["metadata"]["kernelspec"] = {"name": "python3", "display_name": "Python 3", "language": "python"}
-    out = ROOT / "notebooks" / "01_proyecto_xai.ipynb"
+    out = ROOT / "notebooks" / "01_xai_project.ipynb"
     nbf.write(nb, out)
     print("written", out, len(cells), "cells")
 

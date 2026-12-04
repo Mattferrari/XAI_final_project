@@ -25,24 +25,24 @@ from src.train import fit_lgbm, load_tables, models_dir, predict
 
 log = logging.getLogger(__name__)
 
-SIG_ES = {"MAP": "MAP", "SBP": "PAS", "DBP": "PAD", "HR": "FC", "SPO2": "SpO₂", "PP": "Presión pulso",
-          "SI": "Índice shock"}
+SIG_EN = {"MAP": "MAP", "SBP": "SBP", "DBP": "DBP", "HR": "HR", "SPO2": "SpO₂", "PP": "Pulse pressure",
+          "SI": "Shock index"}
 
 
 def pretty(f: str) -> str:
-    """Human-readable Spanish feature name for figures."""
+    """Human-readable English feature name for figures."""
     if f.startswith("TDA_"):
         _, sig, *rest = f.split("_")
         nm = "_".join(rest)
-        d = {"h1_max": "vida máx. H1", "h1_total": "persistencia total H1", "h1_nlong": "nº barras H1 largas",
-             "h0_entropy": "entropía H0", "h1_entropy": "entropía H1"}
-        return f"TDA {SIG_ES.get(sig, sig)}: {d.get(nm, nm)}"
+        d = {"h1_max": "max H1 lifetime", "h1_total": "total H1 persistence", "h1_nlong": "# long H1 bars",
+             "h0_entropy": "H0 entropy", "h1_entropy": "H1 entropy"}
+        return f"TDA {SIG_EN.get(sig, sig)}: {d.get(nm, nm)}"
     sig, _, stat = f.partition("_")
-    s = SIG_ES.get(sig, sig)
+    s = SIG_EN.get(sig, sig)
     if stat.startswith("slope"):
-        return f"Pendiente {s} {stat[5:]} min"
-    d = {"now": "actual (último min)", "mean": "media 10 min", "min": "mínimo 10 min", "max": "máximo 10 min",
-         "std": "desv. típica 10 min", "range": "rango 10 min", "frac_below70": "% tiempo < 70"}
+        return f"{s} slope {stat[5:]} min"
+    d = {"now": "now (last min)", "mean": "mean 10 min", "min": "min 10 min", "max": "max 10 min",
+         "std": "SD 10 min", "range": "range 10 min", "frac_below70": "% time < 70"}
     return f"{s} {d.get(stat, stat)}"
 
 
@@ -183,7 +183,7 @@ def run_xai(cfg: dict):
             edges, ale, counts = ale_1d(fn, Xv, f)
             pdp = pdp_1d(fn, Xv, f, edges, seed=cfg["seed"])
             curves[(name, f)] = (edges, ale, pdp, Xv[f].dropna().to_numpy())
-            ale_rows += [{"modelo": name, "feature": f, "x": e, "ale": a, "pdp": p}
+            ale_rows += [{"model": name, "feature": f, "x": e, "ale": a, "pdp": p}
                          for e, a, p in zip(edges, ale, pdp)]
     pd.DataFrame(ale_rows).to_csv(xdir / "ale_pdp_curves.csv", index=False)
     P.ale_figure(cfg, curves, ale_feats, pretty)
@@ -210,8 +210,8 @@ def local_cases(cfg, bundle, test, val, sres, xdir):
     thr = threshold_for_sensitivity(val.label.to_numpy(), predict(bundle, val, "lgbm"), cfg["models"]["target_sensitivity"])
     p = predict(bundle, test, "lgbm")
     y = test.label.to_numpy()
-    groups = {"Acierto anticipado (VP)": (y == 1) & (p >= thr), "Falsa alarma (FP)": (y == 0) & (p >= thr),
-              "Hipotensión no detectada (FN)": (y == 1) & (p < thr)}
+    groups = {"Anticipated hit (TP)": (y == 1) & (p >= thr), "False alarm (FP)": (y == 0) & (p >= thr),
+              "Missed hypotension (FN)": (y == 1) & (p < thr)}
     picks = []
     for title, mask in groups.items():
         idx = np.where(mask)[0]
@@ -251,7 +251,7 @@ def run_xai_eval(cfg: dict):
             imp = pd.Series(np.abs(sv).mean(0), index=feats)
             rho = spearmanr(real.reindex(feats), imp).statistic
             auc = roc_auc_score(te.label, m.predict_proba(te[feats])[:, 1])
-            rand_rows.append({"modelo": name, "rep": r, "spearman_vs_real": rho, "auroc_test": auc,
+            rand_rows.append({"model": name, "rep": r, "spearman_vs_real": rho, "auroc_test": auc,
                               "sum_mean_abs_shap": imp.sum(), "sum_mean_abs_shap_real": real.sum()})
             if r == 0:
                 imp.rename("mean_abs_shap").rename_axis("feature").to_csv(xdir / f"shap_importance_{name}_randomized.csv")
@@ -273,13 +273,13 @@ def run_xai_eval(cfg: dict):
             return roc_auc_score(te.label, m.predict_proba(te[keep])[:, 1])
 
         base = auc_without([])
-        roar_rows.append({"modelo": name, "k": 0, "tipo": "top-SHAP", "rep": 0, "auroc": base})
-        roar_rows.append({"modelo": name, "k": 0, "tipo": "aleatorio", "rep": 0, "auroc": base})
+        roar_rows.append({"model": name, "k": 0, "kind": "top-SHAP", "rep": 0, "auroc": base})
+        roar_rows.append({"model": name, "k": 0, "kind": "random", "rep": 0, "auroc": base})
         for k in [1, 3, 5, 10]:
-            roar_rows.append({"modelo": name, "k": k, "tipo": "top-SHAP", "rep": 0, "auroc": auc_without(rank[:k])})
+            roar_rows.append({"model": name, "k": k, "kind": "top-SHAP", "rep": 0, "auroc": auc_without(rank[:k])})
             for r in range(5):
                 drop = list(rng.choice(feats, k, replace=False))
-                roar_rows.append({"modelo": name, "k": k, "tipo": "aleatorio", "rep": r, "auroc": auc_without(drop)})
+                roar_rows.append({"model": name, "k": k, "kind": "random", "rep": r, "auroc": auc_without(drop)})
         log.info("ROAR %s done", name)
     roar = pd.DataFrame(roar_rows)
     roar.to_csv(xdir / "roar.csv", index=False)
@@ -295,7 +295,7 @@ def run_xai_eval(cfg: dict):
                 a, b = imp[seeds[i]], imp[seeds[j]]
                 top_a = set(imp.feature[np.argsort(-a.to_numpy())[:5]])
                 top_b = set(imp.feature[np.argsort(-b.to_numpy())[:5]])
-                stab_rows.append({"modelo": name, "seed_i": i, "seed_j": j, "spearman": spearmanr(a, b).statistic,
+                stab_rows.append({"model": name, "seed_i": i, "seed_j": j, "spearman": spearmanr(a, b).statistic,
                                   "top5_overlap": len(top_a & top_b) / 5})
     stab = pd.DataFrame(stab_rows)
     stab.to_csv(xdir / "stability_seeds.csv", index=False)
@@ -316,7 +316,7 @@ def run_xai_eval(cfg: dict):
         s = pd.Series(np.abs(sv.mean(0)).mean(0), index=feats)
         pi = pd.read_csv(xdir / f"permutation_importance_{name}.csv").set_index("feature").importance.reindex(feats)
         top_s, top_p = set(s.nlargest(5).index), set(pi.nlargest(5).index)
-        agree_rows.append({"modelo": name, "spearman": spearmanr(s, pi).statistic,
+        agree_rows.append({"model": name, "spearman": spearmanr(s, pi).statistic,
                            "top5_overlap": len(top_s & top_p) / 5,
                            "top5_shap": ", ".join(s.nlargest(5).index), "top5_perm": ", ".join(pi.nlargest(5).index)})
         pd.DataFrame({"feature": feats, "shap_val": s.values, "perm_val": pi.values}) \
@@ -324,8 +324,8 @@ def run_xai_eval(cfg: dict):
     agree = pd.DataFrame(agree_rows)
     agree.to_csv(xdir / "agreement_shap_perm.csv", index=False)
     P.stability_agreement_figure(cfg, stab, xdir, pretty)
-    out["randomization"] = rand.groupby("modelo")[["spearman_vs_real", "auroc_test"]].mean().to_dict()
-    out["stability"] = stab.groupby("modelo")[["spearman", "top5_overlap"]].mean().to_dict()
-    out["agreement"] = agree.set_index("modelo")[["spearman", "top5_overlap"]].to_dict()
+    out["randomization"] = rand.groupby("model")[["spearman_vs_real", "auroc_test"]].mean().to_dict()
+    out["stability"] = stab.groupby("model")[["spearman", "top5_overlap"]].mean().to_dict()
+    out["agreement"] = agree.set_index("model")[["spearman", "top5_overlap"]].to_dict()
     json.dump(out, open(xdir / "xai_eval_summary.json", "w", encoding="utf-8"), indent=1)
     log.info("XAI eval summary: %s", out)

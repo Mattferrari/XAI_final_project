@@ -122,7 +122,7 @@ def predict(bundle: dict, df: pd.DataFrame, kind: str, per_seed: bool = False):
 
 
 # ------------------------------------------------------------------ experiments
-MODEL_LABEL = {"map": "Umbral MAP", "lr": "Reg. logística", "lgbm": "LightGBM", "lgbm_tda": "LightGBM + TDA"}
+MODEL_LABEL = {"map": "MAP threshold", "lr": "Logistic reg.", "lgbm": "LightGBM", "lgbm_tda": "LightGBM + TDA"}
 
 
 def run_experiments(cfg: dict):
@@ -163,7 +163,7 @@ def evaluate_all(cfg: dict, A=None, B=None, bundles=None):
             d = df[df.split == part]
             sc = _scores(bundles, d)
             for col in [f"{tr_name}_lr", f"{tr_name}_lgbm"] + (["BT_lgbm"] if tr_name == "B" else []):
-                rows.append({"modelo": col, "conjunto": part, "auroc": roc_auc_score(d.label, sc[col]),
+                rows.append({"model": col, "split": part, "auroc": roc_auc_score(d.label, sc[col]),
                              "auprc": average_precision_score(d.label, sc[col])})
     pd.DataFrame(rows).to_csv(mdir / "overfitting_train_vs_val.csv", index=False)
 
@@ -194,8 +194,8 @@ def evaluate_all(cfg: dict, A=None, B=None, bundles=None):
         m["fa_per_hour"] = m["fpr"] * n_neg_nat / stats["hours_test"]
         m["fa_per_hour_lo"] = m["fpr_lo"] * n_neg_nat / stats["hours_test"]
         m["fa_per_hour_hi"] = m["fpr_hi"] * n_neg_nat / stats["hours_test"]
-        rows.append({"entrena": tr, "evalua": te, "modelo": MODEL_LABEL[key], "score": col,
-                     "umbral_de_val": thr_src, "umbral": thr} | m)
+        rows.append({"train": tr, "test": te, "model": MODEL_LABEL[key], "score": col,
+                     "threshold_from": thr_src, "threshold": thr} | m)
         log.info("%s->%s %-15s AUROC %.3f [%.3f-%.3f] AUPRC %.3f sens %.2f ppv %.2f FA/h %.1f",
                  tr, te, MODEL_LABEL[key], m["auroc"], m["auroc_lo"], m["auroc_hi"], m["auprc"], m["sens"],
                  m["ppv"], m["fa_per_hour"])
@@ -209,7 +209,7 @@ def evaluate_all(cfg: dict, A=None, B=None, bundles=None):
         d = d[d.split == "test"]
         P = predict(bundles[tr], d, "lgbm", per_seed=True)
         for s, p in zip(cfg["models"]["lgbm_seeds"], P):
-            rows.append({"entrena": tr, "evalua": te, "seed": s, "auroc": roc_auc_score(d.label, p),
+            rows.append({"train": tr, "test": te, "seed": s, "auroc": roc_auc_score(d.label, p),
                          "auprc": average_precision_score(d.label, p)})
     pd.DataFrame(rows).to_csv(mdir / "per_seed_metrics.csv", index=False)
     json.dump({k: {"lgbm_best": {a: b for a, b in v["lgbm_best"].items() if a != "trials"},
@@ -248,9 +248,9 @@ def a_to_b_sensitivity(cfg: dict):
     cb.set_ticks(np.log2([3, 7, 15, 31, 63]), labels=["3", "7", "15", "31", "63"])
     cb.set_label("num_leaves")
     ax.axhline(0.5, color="#cccccc", lw=1)
-    ax.set(xlabel="AUROC validación A (negativos fáciles)", ylabel="AUROC validación B (zona gris)",
-           title="30 configuraciones de LightGBM entrenadas en A:\nsu ranking en A no predice su utilidad en B")
-    savefig(fig, "04_sensibilidad_configs_A_en_B", cfg)
+    ax.set(xlabel="AUROC validation A (easy negatives)", ylabel="AUROC validation B (gray zone)",
+           title="30 LightGBM configurations trained on A:\ntheir ranking on A does not predict their usefulness on B")
+    savefig(fig, "04_sensitivity_A_configs_on_B", cfg)
     return d
 
 
@@ -279,11 +279,11 @@ def parsimonious_models(cfg: dict, ks=(3, 5, 8, 12, 20)):
     from src.plots import AQUA, INK2, plt, savefig
     fig, ax = plt.subplots(figsize=(6.4, 4))
     ax.fill_between(d.k, d.auroc_lo, d.auroc_hi, color=AQUA, alpha=0.2, lw=0)
-    ax.plot(d.k, d.auroc, marker="o", color=AQUA, label="LightGBM B con top-k features (SHAP en validación)")
+    ax.plot(d.k, d.auroc, marker="o", color=AQUA, label="LightGBM B with top-k features (SHAP on validation)")
     ax.set_xscale("log")
     ax.set_xticks(d.k, [str(k) for k in d.k])
-    ax.set(xlabel="Número de features (top-k según |SHAP| en validación)", ylabel="AUROC test B (IC 95 %)",
-           title="Modelo reducido: ¿cuántas features hacen falta?")
+    ax.set(xlabel="Number of features (top-k by |SHAP| on validation)", ylabel="AUROC test B (95% CI)",
+           title="Reduced model: how many features are needed?")
     ax.legend(fontsize=8, loc="lower right")
-    savefig(fig, "05_modelo_reducido_B", cfg)
+    savefig(fig, "05_reduced_model_B", cfg)
     return d

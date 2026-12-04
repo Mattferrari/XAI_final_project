@@ -1,256 +1,245 @@
-# Bitácora de experimentos
+# Experiment log
 
-## Plan por hitos
+## Milestone plan
 
-| Día | Hito | Hecho cuando… | Estado |
+| Day | Milestone | Done when… | Status |
 |---|---|---|---|
-| 1 | Entorno, descarga, limpieza, ventanas, etiquetas, split | Tablas A y B generadas, tests de cordura pasan, figura de comprobación | En curso |
-| 2 | Features clásicas + TDA, modelos, métricas | Matriz de experimentos con IC bootstrap en `results/metrics/` | Pendiente |
-| 3 | XAI global y local | SHAP (A frente a B), ALE, permutation, casos locales | Pendiente |
-| 4 | Evaluación de explicaciones | Aleatorización, ROAR, estabilidad, acuerdo entre métodos | Pendiente |
-| 5 | Notebook, README, limpieza | Repo reproducible desde cero | Pendiente |
-| 6–7 | Informe (Matteo) | Soporte con figuras, tablas y números | Pendiente |
+| 1 | Environment, download, cleaning, windows, labels, split | A and B tables built, sanity tests pass, check figure | Done |
+| 2 | Classical + TDA features, models, metrics | Experiment matrix with bootstrap CIs in `results/metrics/` | Done |
+| 3 | Global and local XAI | SHAP (A vs B), ALE, permutation, local cases | Done |
+| 4 | Evaluation of the explanations | Randomization, ROAR, stability, agreement between methods | Done |
+| 5 | Notebook, README, clean-up | Repo reproducible from scratch | Done |
+| 6–7 | Report (Matteo) | Support with figures, tables and numbers | Draft in `report/` |
 
-Orden de trabajo: primero punta a punta con ~20 casos, luego escalar a ~800.
+Work order: first end to end with ~20 cases, then scale to ~800.
 
 ---
 
-## 2026-11-14 — Configuración del entorno
+## 2026-11-14 — Environment setup
 
-- Python del sistema: 3.14.5 (demasiado nuevo para garantizar ruedas de ripser/shap/lightgbm en Windows).
-  **Decisión:** venv con `uv` y Python 3.12.13 en `.venv/` (no hay conda instalado).
-- Hardware: RTX 5070 Laptop (8 GB), 20 núcleos lógicos. Todo el pipeline irá en CPU.
-- Librerías probadas en Windows: lightgbm 4.7.0, shap 0.54.1, ripser 0.6.15, vitaldb 1.7.2 — todas funcionan.
-- Pistas VitalDB verificadas: `Solar8000/ART_MBP`, `ART_SBP`, `ART_DBP`, `HR`, `PLETH_SPO2`.
-  3.724 casos tienen las cinco pistas. Caso 1 a 2 s: 5.772 muestras, ~6 % NaN por pista.
-- Aviso: `vitaldb.find_cases` está marcado como obsoleto (sigue funcionando); se usará y se cacheará la lista de casos.
+- System Python: 3.14.5 (too new to guarantee ripser/shap/lightgbm wheels on Windows).
+  **Decision:** venv with `uv` and Python 3.12.13 in `.venv/` (conda is not installed).
+- Hardware: RTX 5070 Laptop (8 GB), 20 logical cores. The whole pipeline runs on CPU.
+- Libraries tested on Windows: lightgbm 4.7.0, shap 0.54.1, ripser 0.6.15, vitaldb 1.7.2 — all work.
+- VitalDB tracks verified: `Solar8000/ART_MBP`, `ART_SBP`, `ART_DBP`, `HR`, `PLETH_SPO2`.
+  3,724 cases have all five tracks. Case 1 at 2 s: 5,772 samples, ~6 % NaN per track.
+- Note: `vitaldb.find_cases` is marked as deprecated (it still works); it is used and the case list is cached.
 
-## 2026-11-14 — Día 1: datos, limpieza, etiquetado (desarrollo con 20 casos)
+## 2026-11-14 — Day 1: data, cleaning, labeling (development with 20 cases)
 
-- Descarga: 1,6–1,8 s por caso. ~10 % de los candidatos se rechazan por tener < 60 min de MAP válida.
-- Con 20 casos salen ~5.700 muestras candidatas (~250 positivas). La TDA cuesta **~116 ms por ventana y señal**.
-  **Decisión:** la TDA solo se calcula para las filas finales del escenario B, que es donde se usa (ablación
-  B ± TDA). Calcularla para todas las muestras de A costaría unos 50 min sin aportar nada a las preguntas.
-- **Decisión de limpieza (añadido nuestro):** la figura de comprobación mostraba picos de lavado o extracción
-  (MAP hasta ~200 y caídas bruscas de pocos segundos) que la regla de presión de pulso no detecta. Añadida una regla
-  de picos **causal**: NaN si |x − mediana de los 60 s anteriores| > 30 mmHg. Después de aplicarla la figura queda
-  limpia y los eventos no cambian.
-- **Decisión de etiquetado (añadido nuestro):** también se excluyen las muestras con > 20 % de MAP ausente en el
-  *horizonte*, porque sin datos no se puede afirmar que no haya evento.
-- Escenario A: train con prevalencia natural; val y test submuestreados al 20 %. Escenario B: emparejamiento de
-  MAP_now por bins de 1 mmHg con 4 negativos por positivo en cada split (prevalencia del 20 %; si un bin no tiene
-  suficientes negativos, se submuestrean los positivos de ese bin).
-- Umbral de "barra H1 larga" de la TDA: percentil 75 de las vidas H1 en 1.000 ventanas de *train* de B (global,
-  no por diagrama, para que el conteo no sea trivialmente ~25 % de las barras).
-- Tests de cordura (`tests/test_sanity.py`): 7 de 7 pasan (sin fuga temporal en las features clásicas ni en la TDA,
-  splits disjuntos, histogramas de MAP_now idénticos en B, exclusiones y etiquetas verificadas contra los eventos
-  recalculados).
-- Limitación conocida: la interpolación de huecos ≤ 10 s usa el primer valor válido tras el hueco. Si el hueco toca
-  el final de la ventana, ese valor puede ser de hasta 2 s posterior a *t*. El efecto es despreciable y se documenta.
-- Figura: `results/figures/00_comprobacion_etiquetado.png`.
+- Download: 1.6–1.8 s per case. ~10 % of the candidates are rejected for having < 60 min of valid MAP.
+- With 20 cases there are ~5,700 candidate samples (~250 positive). TDA costs **~116 ms per window and signal**.
+  **Decision:** TDA is only computed for the final rows of scenario B, where it is used (B ± TDA ablation). Computing
+  it for all samples of A would cost about 50 min and add nothing to the research questions.
+- **Cleaning decision (our addition):** the check figure showed flush or blood-draw spikes (MAP up to ~200 and sharp
+  drops of a few seconds) that the pulse-pressure rule does not detect. A **causal** spike rule was added: NaN if
+  |x − median of the previous 60 s| > 30 mmHg. After applying it the figure is clean and the events do not change.
+- **Labeling decision (our addition):** samples with > 20 % missing MAP in the *horizon* are also excluded, because
+  without data we cannot assert that no event happens.
+- Scenario A: train at natural prevalence; val and test subsampled to 20 %. Scenario B: MAP_now matching in 1-mmHg
+  bins with 4 negatives per positive in every split (20 % prevalence; if a bin does not have enough negatives, the
+  positives of that bin are subsampled).
+- TDA "long H1 bar" threshold: 75th percentile of H1 lifetimes over 1,000 *training* windows of B (global, not per
+  diagram, so that the count is not trivially ~25 % of the bars).
+- Sanity tests (`tests/test_sanity.py`): 7 of 7 pass (no temporal leakage in classical features or TDA, disjoint
+  splits, identical MAP_now histograms in B, exclusions and labels checked against the recomputed events).
+- Known limitation: interpolation of gaps ≤ 10 s uses the first valid value after the gap. If the gap touches the end
+  of the window, that value can be up to 2 s after *t*. The effect is negligible and is documented.
+- Figure: `results/figures/00_labeling_check.png`.
 
-## 2026-11-14 — Dataset completo (800 casos)
+## 2026-11-14 — Full dataset (800 cases)
 
-- 888 candidatos descargados; 88 rechazados por tener < 60 min de MAP válida → **800 casos**; 793 aportan muestras.
-  Horas monitorizadas: train 2.076 h, val 396 h, test 423 h.
-- 192.061 muestras candidatas; 7.901 positivas.
-- Prevalencia natural (antes de submuestrear): A 5,3 % (train), 5,7 % (val), 5,8 % (test); B 10,0 %, 9,3 % y
-  11,0 %.
-- Tablas finales: A train 104.638 (5.578 positivos, prevalencia natural), A val 5.365 y A test 6.250 (20 %);
-  B train 17.480 (3.496 positivos), B val 3.510 y B test 3.780 (756 positivos), todas emparejadas en MAP_now y al
-  20 %.
-- TDA: 24.770 ventanas (filas de B) × 2 señales en **23,6 min** con 19 procesos (más que los ~7 min estimados: el
-  reparto por caso está desequilibrado). Umbral de barra larga H1 = 0,2145.
-- Los 7 tests de cordura pasan también sobre el dataset completo.
+- 888 candidates downloaded; 88 rejected for having < 60 min of valid MAP → **800 cases**; 793 contribute samples.
+  Monitored hours: train 2,076 h, val 396 h, test 423 h.
+- 192,061 candidate samples; 7,901 positive.
+- Natural prevalence (before subsampling): A 5.3 % (train), 5.7 % (val), 5.8 % (test); B 10.0 %, 9.3 % and 11.0 %.
+- Final tables: A train 104,638 (5,578 positives, natural prevalence), A val 5,365 and A test 6,250 (20 %);
+  B train 17,480 (3,496 positives), B val 3,510 and B test 3,780 (756 positives), all matched on MAP_now and at 20 %.
+- TDA: 24,770 windows (B rows) × 2 signals in **23.6 min** with 19 processes (more than the ~7 min estimated: the
+  per-case split is unbalanced). Long H1 bar threshold = 0.2145.
+- The 7 sanity tests also pass on the full dataset.
 
-## 2026-11-14 — Día 2: modelos y matriz de experimentos (`results/metrics/main_metrics.csv`)
+## 2026-11-14 — Day 2: models and experiment matrix (`results/metrics/main_metrics.csv`)
 
-### Primera ejecución (descartada por sobreajuste)
-- Selección de LightGBM = máxima AUROC de validación. Modelo B: num_leaves 63, min_child 20, 47 árboles →
-  **AUROC 0,889 en train frente a 0,671 en val**: sobreajustado, y el enunciado pide un modelo principal que no lo
-  esté.
-- En esa ejecución el modelo A (num_leaves 31, 145 árboles) daba A→B AUROC = **0,490** [0,453–0,531] en test B.
+### First run (discarded because of overfitting)
+- LightGBM selection = maximum validation AUROC. Model B: num_leaves 63, min_child 20, 47 trees →
+  **AUROC 0.889 on train vs 0.671 on val**: overfitted, and the assignment requires a main model that is not.
+- In that run model A (num_leaves 31, 145 trees) gave A→B AUROC = **0.490** [0.453–0.531] on test B.
 
-### Decisión: regla de selección anti-sobreajuste
-- Entre las configuraciones a ≤ 0,005 de la mejor AUROC de validación se elige la de **menor diferencia
-  train−val**. La rejilla se amplía hacia más regularización (num_leaves 3–63, min_child 50–800, λ hasta 50) y se
-  hacen 30 pruebas.
-- Resultado: A train 0,968 frente a val 0,963 (diferencia 0,005). B train 0,766 frente a val 0,669 (diferencia
-  0,097, antes 0,218). B+TDA 0,782 frente a 0,675. La regresión logística de B: 0,686 frente a 0,658. La
-  diferencia que queda en B parece estructural (señal débil, heterogeneidad entre pacientes): la val sigue en su
-  máximo (0,672 frente a la mejor posible, 0,676).
+### Decision: anti-overfitting selection rule
+- Among the configurations within 0.005 of the best validation AUROC, the one with the **smallest train−val gap** is
+  chosen. The grid is extended towards more regularization (num_leaves 3–63, min_child 50–800, λ up to 50) and 30
+  trials are run.
+- Result: A train 0.968 vs val 0.963 (gap 0.005). B train 0.766 vs val 0.669 (gap 0.097, previously 0.218). B+TDA
+  0.782 vs 0.675. B logistic regression: 0.686 vs 0.658. The remaining gap in B looks structural (weak signal,
+  heterogeneity between patients): the val is still at its maximum (0.672 vs the best possible, 0.676).
 
-### Resultados en test (IC 95 % bootstrap por paciente, 1.000 réplicas; prevalencia de test 20 %)
+### Test results (95 % CI, patient-level bootstrap, 1,000 replicates; test prevalence 20 %)
 
-| Entrena→Evalúa | Modelo | AUROC | AUPRC | Sens | VPP | FA/h |
+| Train→Test | Model | AUROC | AUPRC | Sens | PPV | FA/h |
 |---|---|---|---|---|---|---|
-| —→A | Umbral MAP | 0,921 [0,885–0,948] | 0,877 | 0,79 | 0,79 | 2,5 |
-| A→A | Reg. logística | 0,941 [0,915–0,961] | 0,889 | 0,77 | 0,88 | 1,3 |
-| A→A | LightGBM | 0,961 [0,946–0,974] | 0,921 | 0,78 | 0,93 | 0,7 |
-| —→B | Umbral MAP | 0,503 [0,467–0,542] | 0,201 | 0,73 | 0,20 | 11,3 |
-| A→B | Reg. logística | 0,536 [0,496–0,580] | 0,225 | 0,98 | 0,21 | 14,8 |
-| A→B | LightGBM (umbral val A) | 0,628 [0,594–0,661] | 0,295 | 1,00 | 0,20 | 15,6 |
-| A→B | LightGBM (umbral val B) | 0,628 | 0,295 | 0,78 | 0,24 | 9,7 |
-| B→B | Reg. logística | 0,628 [0,574–0,680] | 0,311 | 0,81 | 0,23 | 10,6 |
-| B→B | LightGBM | 0,655 [0,609–0,697] | 0,327 | 0,85 | 0,24 | 10,7 |
-| B→B | LightGBM + TDA | 0,661 [0,613–0,706] | 0,331 | 0,84 | 0,24 | 10,5 |
+| —→A | MAP threshold | 0.921 [0.885–0.948] | 0.877 | 0.79 | 0.79 | 2.5 |
+| A→A | Logistic reg. | 0.941 [0.915–0.961] | 0.889 | 0.77 | 0.88 | 1.3 |
+| A→A | LightGBM | 0.961 [0.946–0.974] | 0.921 | 0.78 | 0.93 | 0.7 |
+| —→B | MAP threshold | 0.503 [0.467–0.542] | 0.201 | 0.73 | 0.20 | 11.3 |
+| A→B | Logistic reg. | 0.536 [0.496–0.580] | 0.225 | 0.98 | 0.21 | 14.8 |
+| A→B | LightGBM (val A threshold) | 0.628 [0.594–0.661] | 0.295 | 1.00 | 0.20 | 15.6 |
+| A→B | LightGBM (val B threshold) | 0.628 | 0.295 | 0.78 | 0.24 | 9.7 |
+| B→B | Logistic reg. | 0.628 [0.574–0.680] | 0.311 | 0.81 | 0.23 | 10.6 |
+| B→B | LightGBM | 0.655 [0.609–0.697] | 0.327 | 0.85 | 0.24 | 10.7 |
+| B→B | LightGBM + TDA | 0.661 [0.613–0.706] | 0.331 | 0.84 | 0.24 | 10.5 |
 
-(Las cifras exactas, F1, F2, Brier y los IC de todas las métricas están en `main_metrics.csv`.)
+(The exact figures, F1, F2, Brier and the CIs of every metric are in `main_metrics.csv`.)
 
-**Lectura:**
-1. **El resultado "de paper" es casi todo MAP actual:** el umbral de MAP ya da 0,921 en A; LightGBM solo añade
-   +0,04.
-2. **En la zona gris emparejada, la MAP actual no sirve (0,503, por construcción)**, y el modelo A con el umbral
-   elegido en A dispara la alarma en el 100 % de las muestras de B (sens 1,00, VPP = prevalencia). Su calibración
-   en B es desastrosa (Brier 0,763; predice ~0,9–1,0 para todo). En A, toda muestra con MAP ≤ 75 era positiva: el
-   modelo aprendió "zona gris = hipotensión".
-3. **Entrenar en B** sube la AUROC en la zona gris hasta 0,655 [0,61–0,70]. Hay señal real, pero modesta, y con
-   ~10 falsas alarmas por hora de evaluación en zona gris (cada evaluación de 30 s cuenta como una alarma, sin
-   agruparlas: es una cota superior). La mejora frente a la logística (0,628) está dentro de los IC.
-4. **La TDA no aporta:** 0,661 frente a 0,655, con IC casi idénticos. Por semilla: 0,655 ± 0,004 frente a
-   0,653 ± 0,003. Resultado nulo; se documenta y no se "arregla".
-5. Estabilidad por semilla de las métricas: DE de la AUROC ≤ 0,004 en todos los modelos (`per_seed_metrics.csv`).
+**Reading:**
+1. **The "paper" result is almost all current MAP:** the MAP threshold already gives 0.921 on A; LightGBM only adds
+   +0.04.
+2. **In the matched gray zone, the current MAP is useless (0.503, by construction)**, and model A with the threshold
+   chosen on A raises the alarm on 100 % of the B samples (sens 1.00, PPV = prevalence). Its calibration on B is
+   disastrous (Brier 0.763; it predicts ~0.9–1.0 for everything). In A, every sample with MAP ≤ 75 was positive: the
+   model learned "gray zone = hypotension".
+3. **Training on B** raises the gray-zone AUROC to 0.655 [0.61–0.70]. There is a real but modest signal, with ~10
+   false alarms per evaluated hour in the gray zone (each 30-s evaluation counts as one alarm, without grouping them:
+   it is an upper bound). The gain over logistic regression (0.628) is within the CIs.
+4. **TDA adds nothing:** 0.661 vs 0.655, with almost identical CIs. Per seed: 0.655 ± 0.004 vs 0.653 ± 0.003. Null
+   result; it is documented and not "fixed".
+5. Per-seed stability of the metrics: AUROC SD ≤ 0.004 in every model (`per_seed_metrics.csv`).
 
-### Sensibilidad A→B a los hiperparámetros (`sensitivity_A_configs_on_B.csv`, figura 04)
-- Las 30 configuraciones del modelo A son **indistinguibles en val A (0,961–0,965)**, pero en val B van de
-  **0,485 a 0,637**. La correlación entre ambos rankings no es significativa (Spearman 0,25; p = 0,18). Los
-  árboles de 3 hojas (casi aditivos) conservan algo de señal en B (~0,62–0,64); los profundos caen al azar.
-- Interpretación: *infraespecificación* (D'Amour et al., 2022). El protocolo de validación sesgado no sirve para
-  elegir entre modelos que se comportan de forma muy distinta en los casos difíciles. Por eso el A→B de la primera
-  ejecución (0,490) y el de la definitiva (0,628) difieren tanto.
+### A→B sensitivity to the hyperparameters (`sensitivity_A_configs_on_B.csv`, figure 04)
+- The 30 configurations of model A are **indistinguishable on val A (0.961–0.965)**, but on val B they range from
+  **0.485 to 0.637**. The correlation between both rankings is not significant (Spearman 0.25; p = 0.18). 3-leaf
+  trees (almost additive) keep some signal on B (~0.62–0.64); deep ones fall to chance.
+- Interpretation: *underspecification* (D'Amour et al., 2022). The biased validation protocol cannot be used to choose
+  between models that behave very differently on the hard cases. That is why the A→B of the first run (0.490) and of
+  the final one (0.628) differ so much.
 
-## 2026-11-14 — Día 3: XAI global y local (`results/metrics/xai/`)
+## 2026-11-14 — Day 3: global and local XAI (`results/metrics/xai/`)
 
-- La aditividad de TreeSHAP se verifica: base + Σ SHAP = log-odds medio del ensemble (error máximo ~1e-14).
-- **Ranking SHAP (proporción del |SHAP| medio):**
-  - Modelo A en test A: MAP_now 38 %, MAP_min 9 %, MAP_frac_below70 7 %, …
-  - Modelo A aplicado a test B: **MAP_now 69 %**. El modelo A sigue leyendo el nivel en la zona gris, donde no
-    discrimina.
-  - Modelo B en test B: **DBP_slope2 24 %, MAP_min 13 %, SBP_slope2 13 %, PP_mean 12 %**, DBP_slope5 7 %;
-    MAP_now 0,5 %.
-- En el beeswarm de A, MAP_now ≤ 75 recibe +6 a +8 log-odds: el atajo es visible directamente.
-- **ALE (implementación propia) del modelo B:** DBP_slope2 < ~−1 mmHg/min → hasta +12,5 pp de probabilidad
-  respecto a una PAD estable. MAP_min < 65 en la ventana → +2,7 pp (salto en 65). La TDA tiene efectos < 2 pp. El
-  PDP sobreestima el escalón de MAP_now en el modelo A (0,76 frente a 0,63 en el ALE); en las pendientes de B, ALE y
-  PDP casi coinciden.
-- **Permutation importance (val):** en A, MAP_now provoca una caída de AUROC de 0,155 y todas las demás < 0,006. En
-  B: DBP_slope2 0,042, MAP_min 0,015, PP_mean 0,012.
-- **Casos locales** (score mediano de cada grupo, umbral 0,14 = sens 0,80 en val B): VP caso 5100 (lo explica
-  sobre todo MAP_min = 49, que viene de un tramo con hueco, posible artefacto); FP caso 1752 (la PAD cae 2–5 min y
-  después la MAP se recupera: ¿intervención?); FN caso 2331 (la caída empieza después de t, sin precursor).
-- **Decisión:** se añaden a la figura ALE las 3 features más importantes de B (DBP_slope2, MAP_min, SBP_slope2),
-  porque las del briefing (MAP_slope5, SI_now) son secundarias en B.
+- TreeSHAP additivity is verified: base + Σ SHAP = mean log-odds of the ensemble (max error ~1e-14).
+- **SHAP ranking (share of mean |SHAP|):**
+  - Model A on test A: MAP_now 38 %, MAP_min 9 %, MAP_frac_below70 7 %, …
+  - Model A applied to test B: **MAP_now 69 %**. Model A keeps reading the level in the gray zone, where it does not
+    discriminate.
+  - Model B on test B: **DBP_slope2 24 %, MAP_min 13 %, SBP_slope2 13 %, PP_mean 12 %**, DBP_slope5 7 %;
+    MAP_now 0.5 %.
+- In the beeswarm of A, MAP_now ≤ 75 receives +6 to +8 log-odds: the shortcut is directly visible.
+- **ALE (own implementation) of model B:** DBP_slope2 < ~−1 mmHg/min → up to +12.5 pp of probability relative to a
+  stable DBP. MAP_min < 65 in the window → +2.7 pp (step at 65). TDA has effects < 2 pp. PDP overestimates the MAP_now
+  step in model A (0.76 vs 0.63 with ALE); for the slopes of B, ALE and PDP almost coincide.
+- **Permutation importance (val):** in A, MAP_now causes an AUROC drop of 0.155 and all others < 0.006. In B:
+  DBP_slope2 0.042, MAP_min 0.015, PP_mean 0.012.
+- **Local cases** (median score of each group, threshold 0.14 = sens 0.80 on val B): TP case 5100 (mostly explained
+  by MAP_min = 49, which comes from a stretch with a gap, possible artifact); FP case 1752 (the DBP falls for 2–5 min
+  and then the MAP recovers: intervention?); FN case 2331 (the fall starts after t, with no precursor).
+- **Decision:** the 3 most important features of B (DBP_slope2, MAP_min, SBP_slope2) are added to the ALE figure,
+  because the ones in the briefing (MAP_slope5, SI_now) are secondary in B.
 
-## 2026-11-14 — Día 4: evaluación de las explicaciones
+## 2026-11-14 — Day 4: evaluation of the explanations
 
-- **Aleatorización** (etiquetas permutadas, modelo reentrenado desde cero, 3 repeticiones): suma de |SHAP| real
-  frente a aleatorio: A 3,68 frente a ~0,40 (×9), B 0,98 frente a ~0,27 (×4). Spearman del ranking con el real: A
-  0,20, B 0,06. AUROC test ~0,48 y ~0,53. → Las explicaciones **pasan** la prueba.
-- **ROAR (reentrenando):** A: top-1 (MAP_now) 0,961 → 0,954; top-10 → 0,937 (al azar: 0,960). B: top-1 0,654 →
-  0,657 (sin pérdida); top-3 0,643; top-10 0,617 (al azar: 0,657). B+TDA: top-10 0,622. → **Hay mucha
-  redundancia**: SHAP indica de qué depende el modelo, no qué información es imprescindible.
-- **Estabilidad entre semillas:** Spearman del ranking global A 0,98, B 0,92, B+TDA 0,92; top-5 1,0 / 1,0 / 0,92.
-  Local (por instancia, B): mediana 0,83 y percentil 10 de 0,72.
-- **Acuerdo SHAP frente a permutación (val):** Spearman A 0,66, B 0,61, B+TDA 0,66; solapamiento del top-5 0,6 /
-  0,8 / 0,8.
-- **Acción 4.1, modelo reducido** (`parsimonious_B.csv`, ranking SHAP en *validación*): con 5 features, AUROC 0,653
-  frente a 0,656 con 34; con 3 features, 0,639. **Decisión:** proponer el modelo de 5 features como versión
-  explicable. La TDA queda descartada.
+- **Randomization** (permuted labels, model retrained from scratch, 3 repeats): sum of |SHAP| real vs random: A 3.68
+  vs ~0.40 (×9), B 0.98 vs ~0.27 (×4). Spearman of the ranking with the real one: A 0.20, B 0.06. Test AUROC ~0.48 and
+  ~0.53. → The explanations **pass** the test.
+- **ROAR (with retraining):** A: top-1 (MAP_now) 0.961 → 0.954; top-10 → 0.937 (random: 0.960). B: top-1 0.654 →
+  0.657 (no loss); top-3 0.643; top-10 0.617 (random: 0.657). B+TDA: top-10 0.622. → **There is a lot of
+  redundancy**: SHAP shows what the model depends on, not which information is indispensable.
+- **Stability across seeds:** Spearman of the global ranking A 0.98, B 0.92, B+TDA 0.92; top-5 1.0 / 1.0 / 0.92.
+  Local (per instance, B): median 0.83 and 10th percentile 0.72.
+- **SHAP vs permutation agreement (val):** Spearman A 0.66, B 0.61, B+TDA 0.66; top-5 overlap 0.6 / 0.8 / 0.8.
+- **Action 4.1, reduced model** (`parsimonious_B.csv`, SHAP ranking on *validation*): with 5 features, AUROC 0.653 vs
+  0.656 with 34; with 3 features, 0.639. **Decision:** propose the 5-feature model as the explainable version. TDA is
+  discarded.
 
-## 2026-11-14 — Día 5: reproducibilidad, notebook y README
+## 2026-11-14 — Day 5: reproducibility, notebook and README
 
-- Ejecución final limpia `run_all.py --train --xai --xai-eval` (~10 min): `main_metrics.csv` es **byte a byte
-  idéntico** a la ejecución anterior. Todos los números de este archivo, del README y del notebook salen de esa
-  ejecución.
-- Notebook `notebooks/01_proyecto_xai.ipynb` generado con `scripts/build_notebook.py` (texto en
-  `scripts/notebook_text.md`, código en `scripts/notebook_code.py`) y ejecutado sin errores con nbconvert.
-- Corrección: los JSON se escribían en cp1252 en Windows; ahora se fuerza UTF-8.
-- **Pendiente de decisión de Matteo:** la extensión opcional del horizonte (3/5/10/15 min, sección 9) no se ha
-  empezado, como indica el briefing. El contrafactual opcional tampoco se ha hecho.
+- Clean final run `run_all.py --train --xai --xai-eval` (~10 min): `main_metrics.csv` is **byte-for-byte identical**
+  to the previous run. All numbers in this file, the README and the notebook come from that run.
+- Notebook `notebooks/01_xai_project.ipynb` generated with `scripts/build_notebook.py` (text in
+  `scripts/notebook_text.md`, code in `scripts/notebook_code.py`) and executed without errors with nbconvert.
+- Fix: JSON files were written in cp1252 on Windows; UTF-8 is now forced.
+- **Pending Matteo's decision:** the optional horizon extension (3/5/10/15 min, section 9) has not been started, as
+  the briefing says. The optional counterfactual has not been done either.
 
-## 2026-11-19 — Análisis complementarios (a petición de Matteo)
+## 2026-11-19 — Complementary analyses (requested by Matteo)
 
-- **Diferencia emparejada TDA (B→B, test):** AUROC(LightGBM + TDA) − AUROC(LightGBM) = +0,006, IC 95 %
-  [−0,002; +0,014] por bootstrap emparejado a nivel de paciente (1.000 réplicas, semilla 42, 112 pacientes de test),
-  P(diferencia ≤ 0) = 0,068. Calculado sobre `results/metrics/preds_B_test.parquet`. El IC incluye el 0: mejora
-  pequeña y no significativa al 5 %.
-- **Cuota SHAP de la TDA en el modelo BT:** 14,1 % del |SHAP| total; la mejor es `TDA_MAP_h0_entropy` (puesto 7,
-  3,6 %), luego `TDA_HR_h1_total` (puesto 8, 3,0 %). ALE de `TDA_MAP_h0_entropy`: rango 1,7 pp.
-- **Redundancia de las features clásicas (train B, |Spearman|):** 19 pares > 0,8; máximos MAP_slope10–DBP_slope10
-  0,94, MAP_slope10–SBP_slope10 0,93, MAP_slope5–SBP/DBP_slope5 0,92.
+- **Paired TDA difference (B→B, test):** AUROC(LightGBM + TDA) − AUROC(LightGBM) = +0.006, 95 % CI [−0.002; +0.014]
+  by paired patient-level bootstrap (1,000 replicates, seed 42, 112 test patients), P(difference ≤ 0) = 0.068.
+  Computed on `results/metrics/preds_B_test.parquet`. The CI includes 0: a small gain, not significant at 5 %.
+- **SHAP share of TDA in the BT model:** 14.1 % of the total |SHAP|; the best one is `TDA_MAP_h0_entropy` (rank 7,
+  3.6 %), then `TDA_HR_h1_total` (rank 8, 3.0 %). ALE of `TDA_MAP_h0_entropy`: range 1.7 pp.
+- **Redundancy of the classical features (train B, |Spearman|):** 19 pairs > 0.8; maxima MAP_slope10–DBP_slope10
+  0.94, MAP_slope10–SBP_slope10 0.93, MAP_slope5–SBP/DBP_slope5 0.92.
 
-## 2026-11-19/22 — Extensión aprobada por Matteo: escenario N (población natural) y redes neuronales
+## 2026-11-19/22 — Extension approved by Matteo: scenario N (natural population) and neural networks
 
-**Motivación (Matteo, 2026-11-19):** el modelo debe poder usarse en cualquier situación, no solo en A o en B; y
-probar modelos más potentes (redes neuronales). A y B se mantienen como diseños experimentales; N es el modelo
-"desplegable".
+**Motivation (Matteo, 2026-11-19):** the model must be usable in any situation, not only in A or B; and more powerful
+models (neural networks) should be tried. A and B are kept as experimental designs; N is the "deployable" model.
 
-**Escenario N.** Todas las muestras no excluidas (mismas exclusiones que A/B, MAP_now ≥ 65), sin seleccionar
-negativos y con la prevalencia natural; mismo split por paciente. A y B son subconjuntos de N (test nuevo en
-`tests/test_sanity.py`); al reconstruir, A y B salen idénticos a los guardados (comprobado con
-`assert_frame_equal`). Tamaños: train 180.736 (prevalencia 3,1 %), val 34.588, test 37.188 (1.250 positivos,
-3,4 %; 7.434 en zona gris 65–75, prevalencia 11 %). Evaluación en test A, test B, test N y dos estratos del test N:
-zona gris (65–75, sin emparejar: aquí la MAP actual sí aporta algo, umbral MAP = 0,656) y MAP > 75.
+**Scenario N.** All non-excluded samples (same exclusions as A/B, MAP_now ≥ 65), without selecting negatives and at
+the natural prevalence; same patient split. A and B are subsets of N (new test in `tests/test_sanity.py`); when
+rebuilt, A and B come out identical to the saved ones (checked with `assert_frame_equal`). Sizes: train 180,736
+(prevalence 3.1 %), val 34,588, test 37,188 (1,250 positives, 3.4 %; 7,434 in the 65–75 gray zone, prevalence 11 %).
+Evaluation on test A, test B, test N and two strata of test N: gray zone (65–75, not matched: here the current MAP
+does carry some information, MAP threshold = 0.656) and MAP > 75.
 
-**Modelos nuevos** (`src/deep.py`, PyTorch 2.11 + CUDA, RTX 5070): MLP sobre las 34 features; CNN 1D residual con
-dilataciones sobre la señal cruda de 10 min (5 señales × 300 puntos, estandarizadas con estadísticas de train +
-máscara de ausentes); GRU bidireccional sobre la misma señal (submuestreada a 4 s). Early stopping por AUROC de
-validación, búsqueda de 3 capacidades por arquitectura en validación, ensemble de 3 semillas. Además, LR y LightGBM
-entrenados en N con el mismo pipeline que A/B (LightGBM-N: 3 hojas, 452 árboles, AUROC train 0,877 / val 0,857).
-Umbral de aviso siempre fijado en la validación del escenario de entrenamiento (sens. ≈ 0,80).
+**New models** (`src/deep.py`, PyTorch 2.11 + CUDA, RTX 5070): MLP on the 34 features; residual 1D CNN with
+dilations on the raw 10-min signal (5 signals × 300 points, standardized with train statistics + missing-value
+mask); bidirectional GRU on the same signal (downsampled to 4 s). Early stopping on validation AUROC, search over 3
+capacities per architecture on validation, ensemble of 3 seeds. In addition, LR and LightGBM trained on N with the
+same pipeline as A/B (LightGBM-N: 3 leaves, 452 trees, AUROC train 0.877 / val 0.857). The alarm threshold is always
+set on the validation set of the training scenario (sens ≈ 0.80).
 
-**Resultados (AUROC test; IC 95 % bootstrap por paciente en `results/metrics/ext/ext_metrics.csv`, fig. 30–31):**
+**Results (test AUROC; 95 % patient-level bootstrap CIs in `results/metrics/ext/ext_metrics.csv`, figs. 30–31):**
 
-| Entrena · modelo | Test A | Test B | Test N | N zona gris | N MAP > 75 |
+| Train · model | Test A | Test B | Test N | N gray zone | N MAP > 75 |
 |---|---|---|---|---|---|
-| Umbral MAP | 0,921 | 0,503 | 0,803 | 0,656 | 0,676 |
-| A · LightGBM | 0,961 | 0,628 | 0,847 | 0,698 | 0,809 |
-| A · GRU | 0,963 | 0,538 | 0,846 | 0,678 | 0,806 |
-| B · LightGBM | 0,744 | 0,655 | 0,711 | 0,666 | 0,714 |
-| B · GRU | 0,516 | 0,653 | 0,554 | 0,675 | 0,595 |
-| B · CNN | 0,271 | 0,619 | 0,395 | 0,642 | 0,452 |
-| N · LightGBM | 0,947 | 0,621 | 0,853 | 0,714 | 0,806 |
-| N · CNN | 0,942 | 0,635 | 0,848 | 0,722 | 0,782 |
-| N · GRU | 0,950 | 0,639 | 0,858 | 0,724 | 0,813 |
+| MAP threshold | 0.921 | 0.503 | 0.803 | 0.656 | 0.676 |
+| A · LightGBM | 0.961 | 0.628 | 0.847 | 0.698 | 0.809 |
+| A · GRU | 0.963 | 0.538 | 0.846 | 0.678 | 0.806 |
+| B · LightGBM | 0.744 | 0.655 | 0.711 | 0.666 | 0.714 |
+| B · GRU | 0.516 | 0.653 | 0.554 | 0.675 | 0.595 |
+| B · CNN | 0.271 | 0.619 | 0.395 | 0.642 | 0.452 |
+| N · LightGBM | 0.947 | 0.621 | 0.853 | 0.714 | 0.806 |
+| N · CNN | 0.942 | 0.635 | 0.848 | 0.722 | 0.782 |
+| N · GRU | 0.950 | 0.639 | 0.858 | 0.724 | 0.813 |
 
-Diferencias emparejadas (`paired_differences.csv`, 1.000 réplicas por paciente):
-- Zona gris emparejada (B): GRU-B − LightGBM-B = −0,002 [−0,026; 0,020]; CNN-B −0,036 [−0,071; 0,000];
-  MLP-B −0,021 [−0,059; 0,011]. **Las redes no mejoran a LightGBM.** La GRU-B tenía 0,702 en validación frente a
-  0,672 de LightGBM, pero en test queda igual: optimismo por seleccionar en validación.
-- Test N: GRU-N − LightGBM-N = +0,004 [−0,005; 0,014]; CNN-N −0,005 [−0,016; 0,003]. Sin diferencias.
-  LightGBM-N − umbral MAP = +0,050 [0,026; 0,078].
-- Modelo general frente al especialista: en B, LightGBM-N − LightGBM-B = −0,034 [−0,058; −0,008] (el especialista
-  gana algo en la zona gris emparejada); en la zona gris natural, LightGBM-N − LightGBM-B = +0,049 [0,022; 0,076]
-  (gana el general, que puede usar el nivel de MAP, informativo cuando no se empareja).
-- Punto de operación en test N (modelo N): sensibilidad ≈ 0,78–0,80, VPP ≈ 0,10–0,11 y **18–21 falsas alarmas por
-  hora**. Con la prevalencia natural (3,4 %), un aviso de cada ~9 es verdadero.
-- Los modelos entrenados solo en B se rompen fuera de su franja: CNN-B 0,271 en test A (peor que el azar, ranking
-  invertido), GRU-B 0,516. Nunca vieron MAP > 75: un especialista solo debe usarse dentro de su dominio.
+Paired differences (`paired_differences.csv`, 1,000 patient-level replicates):
+- Matched gray zone (B): GRU-B − LightGBM-B = −0.002 [−0.026; 0.020]; CNN-B −0.036 [−0.071; 0.000];
+  MLP-B −0.021 [−0.059; 0.011]. **The networks do not beat LightGBM.** The GRU-B had 0.702 on validation vs 0.672 for
+  LightGBM, but on test it is the same: optimism from selecting on validation.
+- Test N: GRU-N − LightGBM-N = +0.004 [−0.005; 0.014]; CNN-N −0.005 [−0.016; 0.003]. No differences.
+  LightGBM-N − MAP threshold = +0.050 [0.026; 0.078].
+- General model vs specialist: on B, LightGBM-N − LightGBM-B = −0.034 [−0.058; −0.008] (the specialist wins slightly
+  in the matched gray zone); in the natural gray zone, LightGBM-N − LightGBM-B = +0.049 [0.022; 0.076] (the general
+  model wins, since it can use the MAP level, which is informative when not matched).
+- Operating point on test N (model N): sensitivity ≈ 0.78–0.80, PPV ≈ 0.10–0.11 and **18–21 false alarms per hour**.
+  At the natural prevalence (3.4 %), about one alarm in ~9 is true.
+- Models trained only on B break outside their band: CNN-B 0.271 on test A (worse than chance, inverted ranking),
+  GRU-B 0.516. They never saw MAP > 75: a specialist must only be used inside its domain.
 
-**XAI de la extensión (`ext_xai_summary.json`, fig. 32–34):**
-- TreeSHAP de LightGBM-N por franja (fig. 32): la MAP actual es el 16 % del |SHAP| con MAP > 75 y el 29 % en la
-  zona gris; le siguen MAP mínima, % tiempo < 70 y las pendientes de PAD/PAS a 2 min (6–7 % cada una). El modelo
-  general combina nivel y tendencia; en la zona gris se apoya *más* en el nivel, no menos.
-- Integrated Gradients (implementación propia, base = media de train) de la CNN (fig. 33): completitud verificada
-  (error mediano 0,01–0,03 en logit frente a |f(x) − f(0)| mediano 0,9–2,9). CNN-N: la atribución se concentra en el
-  último ~1 min (56 % en los 2 últimos min en zona gris; 47 % con MAP > 75) y en la MAP (34 % en zona gris). CNN-B:
-  atribución repartida por la ventana (28 % en los 2 últimos min) y un pico en el borde inicial (−10 min), muy
-  probablemente un artefacto del padding de las convoluciones.
-- Sanity check de aleatorización del modelo (Adebayo): Spearman entre el mapa de IG del modelo entrenado y el de la
-  misma red con pesos aleatorios = 0,31 (CNN-B), 0,32 (CNN-N, MAP > 75) y **0,60 (CNN-N, zona gris)**. En este
-  último caso buena parte de la estructura del mapa (concentración al final de la ventana) aparece también sin
-  entrenar: parte de la "explicación" la impone la arquitectura y la entrada (IG = entrada × gradiente), no lo
-  aprendido. Hay que leer la fig. 33 con esa reserva.
-- Atribución por señal (fig. 34), CNN-B (IG) frente a LightGBM-B (SHAP agrupado por señal): coinciden en MAP/PAS
-  (~0,22–0,27), pero la CNN reparte más hacia FC (0,17 frente a 0,07) y SpO₂ (0,12 frente a 0,02), y menos a la PAD
-  (0,20 frente a 0,42). Dos modelos con el mismo AUROC (0,619 frente a 0,655, IC solapados) atribuyen de forma
-  distinta: otra cara del efecto Rashomon/infraespecificación.
+**XAI of the extension (`ext_xai_summary.json`, figs. 32–34):**
+- TreeSHAP of LightGBM-N by band (fig. 32): the current MAP is 16 % of the |SHAP| with MAP > 75 and 29 % in the gray
+  zone; it is followed by the minimum MAP, the % of time < 70 and the 2-min DBP/SBP slopes (6–7 % each). The general
+  model combines level and trend; in the gray zone it relies *more* on the level, not less.
+- Integrated Gradients (own implementation, baseline = train mean) of the CNN (fig. 33): completeness verified
+  (median error 0.01–0.03 in logit vs median |f(x) − f(0)| 0.9–2.9). CNN-N: attribution concentrates on the last ~1
+  min (56 % in the last 2 min in the gray zone; 47 % with MAP > 75) and on the MAP (34 % in the gray zone). CNN-B:
+  attribution spread over the window (28 % in the last 2 min) and a peak at the initial edge (−10 min), very probably
+  an artifact of the convolution padding.
+- Model randomization sanity check (Adebayo): Spearman between the IG map of the trained model and that of the same
+  network with random weights = 0.31 (CNN-B), 0.32 (CNN-N, MAP > 75) and **0.60 (CNN-N, gray zone)**. In the last
+  case much of the structure of the map (concentration at the end of the window) also appears without training: part
+  of the "explanation" is imposed by the architecture and the input (IG = input × gradient), not by what was learned.
+  Fig. 33 must be read with that caveat.
+- Attribution by signal (fig. 34), CNN-B (IG) vs LightGBM-B (SHAP grouped by signal): they agree on MAP/SBP
+  (~0.22–0.27), but the CNN gives more to HR (0.17 vs 0.07) and SpO₂ (0.12 vs 0.02), and less to DBP (0.20 vs 0.42).
+  Two models with similar AUROC (0.619 vs 0.655, overlapping CIs) attribute differently: another face of the
+  Rashomon effect / underspecification.
 
-**Decisiones / lectura para el informe:**
-1. Más potencia de modelo no compensa la falta de información: en la zona gris todas las familias (lineal, árboles,
-   MLP, CNN, GRU) se quedan en 0,62–0,66, con diferencias no significativas. El techo lo marca el problema (sin
-   datos de intervenciones, solo numéricas a 2 s), no el modelo.
-2. El modelo a desplegar sería el general (N): AUROC 0,85 global, 0,71–0,72 en la zona gris natural, pero ~19
-   falsas alarmas/h. Un AUROC global de 0,85 esconde que el rendimiento donde importa es mucho menor; por eso hay que
-   reportar siempre por estratos.
-3. LightGBM sigue siendo el modelo principal para la XAI: rinde igual que las redes y permite TreeSHAP exacto.
+**Decisions / reading for the report:**
+1. More model power does not make up for missing information: in the gray zone every family (linear, trees, MLP,
+   CNN, GRU) stays at 0.62–0.66, with non-significant differences. The ceiling is set by the problem (no data on
+   interventions, only 2-s numeric signals), not by the model.
+2. The model to deploy would be the general one (N): AUROC 0.85 overall, 0.71–0.72 in the natural gray zone, but ~19
+   false alarms/h. A global AUROC of 0.85 hides that the performance where it matters is much lower; that is why
+   results must always be reported by stratum.
+3. LightGBM remains the main model for XAI: it performs like the networks and allows exact TreeSHAP.

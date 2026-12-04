@@ -1,4 +1,4 @@
-modelo,spearman,top5_overlap,top5_shap,top5_perm
+model,spearman,top5_overlap,top5_shap,top5_perm
 A,0.6580595874713522,0.6,"MAP_now, MAP_min, MAP_frac_below70, SBP_slope2, MAP_mean","MAP_now, SBP_slope2, MAP_frac_below70, DBP_slope2, HR_std"
 B,0.6058059587471352,0.8,"DBP_slope2, MAP_min, SBP_slope2, PP_mean, DBP_slope5","DBP_slope2, MAP_min, PP_mean, SBP_slope2, SBP_std"
 BT,0.6632840028188864,0.8,"DBP_slope2, MAP_min, PP_mean, SBP_slope2, DBP_slope5","DBP_slope2, MAP_min, PP_mean, TDA_HR_h1_total, DBP_slope5"

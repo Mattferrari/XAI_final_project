@@ -31,10 +31,10 @@ from src.train import fit_lr, models_dir, predict, train_scenario
 log = logging.getLogger(__name__)
 SCENS = ["A", "B", "N"]
 ARCHS = ["mlp", "cnn", "gru"]
-LABEL = {"map": "Umbral MAP", "lr": "Reg. logística", "lgbm": "LightGBM", "mlp": "MLP (features)",
-         "cnn": "CNN 1D (señal cruda)", "gru": "GRU (señal cruda)"}
-TESTS = {"A": "Test A", "B": "Test B", "N": "Test N (todo)", "N_gris": "Test N · zona gris 65–75",
-         "N_alta": "Test N · MAP > 75"}
+LABEL = {"map": "MAP threshold", "lr": "Logistic reg.", "lgbm": "LightGBM", "mlp": "MLP (features)",
+         "cnn": "1D CNN (raw signal)", "gru": "GRU (raw signal)"}
+TESTS = {"A": "Test A", "B": "Test B", "N": "Test N (all)", "N_gray": "Test N · gray zone 65–75",
+         "N_high": "Test N · MAP > 75"}
 
 
 def ext_dir(cfg):
@@ -59,10 +59,10 @@ def load_all(cfg):
     for sp in ["train", "val", "test"]:
         sets[("N", sp)] = np.where(N.split == sp)[0]
     te = N.split == "test"
-    sets[("N_gris", "test")] = np.where(te & (N.MAP_now >= 65) & (N.MAP_now <= 75))[0]
-    sets[("N_alta", "test")] = np.where(te & (N.MAP_now > 75))[0]
-    sets[("N_gris", "val")] = np.where((N.split == "val") & (N.MAP_now >= 65) & (N.MAP_now <= 75))[0]
-    sets[("N_alta", "val")] = np.where((N.split == "val") & (N.MAP_now > 75))[0]
+    sets[("N_gray", "test")] = np.where(te & (N.MAP_now >= 65) & (N.MAP_now <= 75))[0]
+    sets[("N_high", "test")] = np.where(te & (N.MAP_now > 75))[0]
+    sets[("N_gray", "val")] = np.where((N.split == "val") & (N.MAP_now >= 65) & (N.MAP_now <= 75))[0]
+    sets[("N_high", "val")] = np.where((N.split == "val") & (N.MAP_now > 75))[0]
     return N, classical, sets
 
 
@@ -156,8 +156,8 @@ def evaluate(cfg, n_boot=None):
         m.update(bootstrap_ci(test, col, thr, nb, cfg["seed"], keys=("auroc", "auprc", "sens", "ppv", "fpr")))
         nn_ = n_neg_natural(te)
         m["fa_per_hour"] = m["fpr"] * nn_ / hours
-        rows.append({"entrena": tr, "evalua": te, "modelo": LABEL[key], "clave": key, "score": col,
-                     "umbral": thr} | m)
+        rows.append({"train": tr, "test": te, "model": LABEL[key], "key": key, "score": col,
+                     "threshold": thr} | m)
         log.info("%s->%-6s %-22s AUROC %.3f [%.3f-%.3f] AUPRC %.3f (prev %.3f) sens %.2f ppv %.2f FA/h %.1f",
                  tr, te, LABEL[key], m["auroc"], m["auroc_lo"], m["auroc_hi"], m["auprc"], m["prevalence"],
                  m["sens"], m["ppv"], m["fa_per_hour"])
@@ -181,16 +181,16 @@ def explain(cfg, n_ig=1500):
     # (1) SHAP of the natural model, stratified
     bN = joblib.load(models_dir(cfg) / "N.joblib")
     rows = []
-    for st in ["N_alta", "N_gris"]:
+    for st in ["N_high", "N_gray"]:
         idx = sets[(st, "test")]
         idx = rng.choice(idx, min(4000, len(idx)), replace=False)
         sv = np.mean([np.abs(shap.TreeExplainer(m).shap_values(N.loc[idx, classical])) for m in bN["lgbm"]], axis=0)
         imp = sv.mean(0)
         for f, v in zip(classical, imp):
-            rows.append({"estrato": st, "feature": f, "mean_abs_shap": v, "share": v / imp.sum()})
+            rows.append({"stratum": st, "feature": f, "mean_abs_shap": v, "share": v / imp.sum()})
     shapN = pd.DataFrame(rows)
     shapN.to_csv(out / "shap_N_by_stratum.csv", index=False)
-    piv = shapN.pivot(index="feature", columns="estrato", values="share")
+    piv = shapN.pivot(index="feature", columns="stratum", values="share")
     res["shap_N_MAP_now_share"] = piv.loc["MAP_now"].to_dict()
 
     # (2) Integrated Gradients for the CNN trained on B and on N
@@ -198,7 +198,7 @@ def explain(cfg, n_ig=1500):
     X, _ = deep.prepare_inputs("cnn", N, Xraw, classical, (N.split == "train").to_numpy())
     info = json.load(open(out / "deep_training.json", encoding="utf-8"))
     ig_rows, maps = [], {}
-    for s, st in [("B", "B"), ("N", "N_gris"), ("N", "N_alta")]:
+    for s, st in [("B", "B"), ("N", "N_gray"), ("N", "N_high")]:
         hp = info[f"{s}_cnn"]["best"]["hp"]
         model = deep.build("cnn", X.shape[1], hp).to(deep.DEV)
         model.load_state_dict(torch.load(models_dir(cfg) / f"deep_{s}_cnn_0.pt", map_location=deep.DEV))
@@ -221,7 +221,7 @@ def explain(cfg, n_ig=1500):
         res[f"ig_randomization_spearman_{s}_{st}"] = float(spearmanr(maps[(s, st)].ravel(), Ar.ravel()).statistic)
         tot = maps[(s, st)].sum(1)
         for sig, v in zip(deep.SIGNALS, tot / tot.sum()):
-            ig_rows.append({"modelo": f"CNN {s}", "estrato": st, "signal": sig, "share": v})
+            ig_rows.append({"model": f"CNN {s}", "stratum": st, "signal": sig, "share": v})
         last2 = maps[(s, st)][:, -60:].sum() / maps[(s, st)].sum()
         res[f"ig_share_last2min_{s}_{st}"] = float(last2)
     np.save(out / "ig_maps.npy", {f"{k[0]}|{k[1]}": v for k, v in maps.items()}, allow_pickle=True)
@@ -238,7 +238,7 @@ def explain(cfg, n_ig=1500):
             groups["HR"].append(v / 2); groups["SBP"].append(v / 2)
     tot = sum(sum(g) for g in groups.values())
     for sig, g in groups.items():
-        ig_rows.append({"modelo": "LightGBM B (SHAP)", "estrato": "B", "signal": sig, "share": sum(g) / tot})
+        ig_rows.append({"model": "LightGBM B (SHAP)", "stratum": "B", "signal": sig, "share": sum(g) / tot})
     pd.DataFrame(ig_rows).to_csv(out / "attribution_by_signal.csv", index=False)
     json.dump(res, open(out / "ext_xai_summary.json", "w", encoding="utf-8"), indent=1)
     return res

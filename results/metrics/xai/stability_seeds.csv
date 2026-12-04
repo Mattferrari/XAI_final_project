@@ -1,4 +1,4 @@
-modelo,seed_i,seed_j,spearman,top5_overlap
+model,seed_i,seed_j,spearman,top5_overlap
 A,0,1,0.9703545232273839,1.0
 A,0,2,0.9843379966079704,1.0
 A,0,3,0.9886919315403422,1.0

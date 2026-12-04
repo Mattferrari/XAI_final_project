@@ -1,15 +1,15 @@
-# Memoria (LaTeX)
+# Report (LaTeX)
 
-`memoria.tex` + las figuras que usa (`figuras/`, copiadas de `results/figures/` en PDF vectorial).
+`report.tex` + the figures it uses (`figures/`, copied as vector PDFs from `results/figures/`).
 
-**Overleaf:** sube esta carpeta (o un .zip de ella) como proyecto nuevo y compila con pdfLaTeX.
+**Overleaf:** upload this folder (or a .zip of it) as a new project and compile with pdfLaTeX.
 
-**Local (MiKTeX o TeX Live):**
+**Local (MiKTeX or TeX Live):**
 
 ```
-pdflatex memoria.tex
-pdflatex memoria.tex   # segunda pasada para referencias cruzadas
+pdflatex report.tex
+pdflatex report.tex   # second pass for cross-references
 ```
 
-Pendiente de completar: nombre, declaración de uso de IA, y revista y año de Mulder et al.
-El enunciado limita el informe a 8 páginas; el glosario va en un anexo aparte (página nueva).
+Still to complete: name, statement on the use of generative AI, and journal and year of Mulder et al.
+The assignment limits the report to 8 pages; the glossary is a separate appendix (new page).

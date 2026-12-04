@@ -11,3 +11,7 @@ mlruns/
 results/cache/
 *.npy
 results/models/
+
+# assistant instructions (local only)
+CLAUDE.md
+**/CLAUDE.md
