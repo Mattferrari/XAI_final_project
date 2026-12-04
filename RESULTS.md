@@ -9,7 +9,7 @@
 | 3 | Global and local XAI | SHAP (A vs B), ALE, permutation, local cases | Done |
 | 4 | Evaluation of the explanations | Randomization, ROAR, stability, agreement between methods | Done |
 | 5 | Notebook, README, clean-up | Repo reproducible from scratch | Done |
-| 6–7 | Report (Matteo) | Support with figures, tables and numbers | Draft in `report/` |
+| 6–7 | Report (Matteo) | Support with figures, tables and numbers | Done (submitted separately as PDF) |
 
 Work order: first end to end with ~20 cases, then scale to ~800.
 

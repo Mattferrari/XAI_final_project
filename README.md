@@ -71,7 +71,7 @@ per case in `data/raw/` and can be resumed. Approximate times on a 20-core lapto
 10 min.
 
 The notebook [notebooks/01_xai_project.ipynb](notebooks/01_xai_project.ipynb) walks through the whole narrative
-(data → models → XAI → actions → critique) loading the cached results. The report is in [report/](report/) (LaTeX).
+(data → models → XAI → actions → critique) loading the cached results.
 
 ## Structure
 
@@ -83,7 +83,6 @@ scripts/run_all.py     full pipeline with per-stage flags
 tests/                 sanity tests (no temporal leakage, disjoint splits, matching, exclusions, A and B inside N)
 results/metrics/       CSV/JSON with all metrics and XAI results
 results/figures/       figures (PNG 200 dpi + PDF)
-report/                LaTeX report and the figures it uses
 RESULTS.md             experiment log and decisions
 ```
 
