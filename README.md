@@ -84,6 +84,7 @@ tests/                 sanity tests (no temporal leakage, disjoint splits, match
 results/metrics/       CSV/JSON with all metrics and XAI results
 results/figures/       figures (PNG 200 dpi + PDF)
 RESULTS.md             experiment log and decisions
+XAI_final_project.pdf  written report
 ```
 
 ## Key results
