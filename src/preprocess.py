@@ -1,6 +1,6 @@
 """Artifact cleaning of the 2-s numeric monitor tracks.
 
-Rules (CLAUDE.md section 3), applied in this order:
+Cleaning rules, applied in this order:
 1. Out of physiological range -> NaN:
    MAP < 20 or > 200; HR < 20 or > 250; SpO2 < 50 (or > 100).
    SBP / DBP use the same plausibility idea (SBP outside [20, 300], DBP outside [5, 200]) - an

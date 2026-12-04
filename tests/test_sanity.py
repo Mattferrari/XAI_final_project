@@ -1,4 +1,4 @@
-"""Sanity tests for labeling (CLAUDE.md section 11.3). Run with: python -m pytest tests -q
+"""Sanity tests for labeling. Run with: python -m pytest tests -q
 
 Synthetic unit tests always run; data-dependent tests are skipped if the sample tables are missing.
 """

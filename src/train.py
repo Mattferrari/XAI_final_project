@@ -1,6 +1,6 @@
 """Models, hyper-parameter search on validation, experiment matrix and metrics.
 
-Models (CLAUDE.md section 6):
+Models:
 - MAP threshold: score = -MAP_now (mandatory baseline, roughly what HPI does in practice).
 - Logistic regression (L2, median imputation + standardisation) on classical features.
 - LightGBM on classical features; LightGBM on classical + TDA (only scenario B: ablation).

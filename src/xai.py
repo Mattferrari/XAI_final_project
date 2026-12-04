@@ -168,7 +168,7 @@ def run_xai(cfg: dict):
 
     # ---- ALE (+ PDP for contrast) on validation data, probability scale
     ale_rows = []
-    # CLAUDE.md features + the 3 most important features of model B (by mean |SHAP|) not already listed
+    # Features fixed a priori + the 3 most important features of model B (by mean |SHAP|) not already listed
     ale_feats = ["MAP_now", "MAP_slope5", "SI_now", top_tda]
     top_B = [f for f in mean_abs(shap_res["B"]["sv"], shap_res["B"]["feats"]).index if f not in ale_feats][:3]
     ale_feats += top_B

@@ -1,4 +1,4 @@
-# Central configuration. All definitions here mirror CLAUDE.md sections 3-8.
+# Central configuration: data, labeling, features, models and evaluation parameters (see README).
 paths:
   raw: data/raw
   processed: data/processed
